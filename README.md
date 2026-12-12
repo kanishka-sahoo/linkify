@@ -1,126 +1,168 @@
+<div align="center">
+
+<img src="docs/images/logo.svg" width="72" height="72" alt="Linkify logo">
+
 # Linkify
+
+**Short links on your own domain, with analytics you can actually read.**
+
+A self-hosted link shortener for individuals and small teams. Paste a long URL, get a short one,<br>
+and see who clicks it, from where, and when. No third-party tracking, no per-seat pricing.
 
 [![CI](https://github.com/kanishka-sahoo/linkify/actions/workflows/ci.yml/badge.svg)](https://github.com/kanishka-sahoo/linkify/actions/workflows/ci.yml)
 
-A single-user / small-team link shortener with analytics, built on TanStack Start, shadcn/ui, Neon Postgres and Vercel.
+[Features](#features) · [Quick start](#quick-start) · [Deploy](#deploying-to-vercel) · [REST API](#rest-api) · [MCP server](#mcp-server)
+
+<br>
+
+<img src="docs/images/hero.webp" alt="The Linkify dashboard: a paste-to-shorten bar, 30-day click summary, and a table of links with trends, click counts and owners" width="100%">
+
+</div>
+
+<br>
 
 ## Features
 
-- **Short links** — random or custom codes, optional titles
-- **Tags** — up to 10 per link, with filter chips and tag search on the dashboard
-- **Teams & ownership** — role-based access (admin/user); non-admin users see and manage only their own links and stats, admins see everything with an owner column
-- **Guest accounts** — read-only logins for demos: an admin picks which accounts' links a guest can view. Guests can't create, edit, or delete anything, can't change their own password, 2FA, passkeys, or sessions, and can't create API keys, so the credentials are safe to share. Click logs hide visitor IP, city, and user agent from guests, and guests can't see other sessions on the shared account
-- **Lifecycle controls** — pause links, schedule activation, expire them, cap clicks, and optionally redirect inactive traffic to a fallback URL
-- **Password protection** — visitors must enter a password before being redirected; brute-force attempts are rate-limited (5 failures per link+IP locks for 15 min)
-- **Campaigns** — duplicate links, compose UTM parameters, and save campaign presets in the browser
-- **Analytics** — total and unique-human clicks, country/city (via Vercel geo headers), browser/OS/device, referrer, and bot detection; per-link privacy mode omits raw IP, city, and user agent
-- **Dashboards** — clicks-over-time chart, country/referrer/browser/OS/device breakdowns, bot ratio, raw click log; text search, lifecycle filters, CSV import/export, and bulk lifecycle/tag/ownership editing
-- **QR codes** — authenticated, owner-scoped per-link PNG generation (`/api/qr/:code`)
-- **Auth** — email + password, TOTP two-factor, passkeys, database-backed throttling, session management, and security activity. First-run registration requires the deployment's setup secret; administrators must enable TOTP before managing data or users
-- **REST API** — expiring bearer keys with explicit read/write/stats scopes; keys are per-user and owner-scoped (admin keys see all); link creation is capped at 30/hour per user
-- **MCP server** — AI agents (Claude, ChatGPT, Claude Code, Cursor, …) can create, edit, pause, and delete links and read analytics over the Model Context Protocol. Connect with OAuth (sign in and approve, no key to copy) or with the same API keys and scopes as the REST API
+### Shorten in one step
 
-## Dashboard shortcuts
+Paste a URL and press <kbd>Enter</kbd>. The short link is ready to copy or turn into a QR code right away. Open **Options** when you need a custom code, a campaign, a schedule, a click limit, a password or tags.
 
-Paste a destination into the URL field and press Enter to shorten it. Open **Options** for a custom code, campaign, availability, protection or tags. Click a title to rename it, or a click count to inspect traffic.
+<img src="docs/images/create.webp" alt="A freshly shortened link with Copy link and QR code buttons above the links table" width="100%">
+
+### See where clicks come from
+
+Every link has its own analytics: clicks and unique visitors over 7, 30 or 90 days or a year, compared with the previous period. Countries, referrers, browsers, operating systems and devices are broken down underneath, and bots are counted separately so they don't inflate the numbers. A raw click log is one tab away.
+
+<img src="docs/images/analytics.webp" alt="Link analytics showing 1,799 clicks in the last 30 days, up 37%, with a daily chart and country and referrer breakdowns" width="100%">
+
+### Keyboard first
+
+Press <kbd>Ctrl</kbd> <kbd>K</kbd> (or <kbd>⌘</kbd> <kbd>K</kbd>) to jump to any link or action. Titles edit inline, pausing a link can be undone, and the traffic chart can be inspected with the arrow keys.
+
+<img src="docs/images/commands.webp" alt="The command menu listing actions such as New link and Import links, followed by matching short links" width="100%">
 
 | Shortcut | Action |
 | --- | --- |
-| Ctrl K or ⌘ K | Search links and commands |
-| / | Focus link search |
-| N | Open the new link editor |
-| Left and right arrows | Inspect daily values when the traffic chart has focus |
+| <kbd>Ctrl</kbd> <kbd>K</kbd> / <kbd>⌘</kbd> <kbd>K</kbd> | Search links and commands |
+| <kbd>/</kbd> | Focus link search |
+| <kbd>N</kbd> | Open the new link editor |
+| <kbd>←</kbd> <kbd>→</kbd> | Inspect daily values when the traffic chart has focus |
 
-Dashboard sparklines cover 30 UTC calendar days and scale to each link’s peak, with a minimum scale of ten clicks. The adjacent click counts are all-time totals. The analytics comparison uses the preceding window of the same length, including zero-traffic days.
+### QR codes for print
 
-Destination icons use bundled Simple Icons and local initials. No destination URLs are sent to an icon service. The country map is adapted from [MapSVG](https://mapsvg.com/maps/world) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Run `node scripts/world-dots.mjs` to regenerate the dot grid from the pinned map package.
+Any link can become a QR code in a few colours, downloadable as a PNG. Codes are generated on your server, so link URLs never go to an image service.
 
-## Stack
+<img src="docs/images/qr.webp" alt="A QR code dialog for /handbook with colour choices and a Download PNG button" width="100%">
 
-| Layer    | Choice |
-|----------|--------|
-| App      | TanStack Start (React 19, Vite) |
-| UI       | shadcn/ui + Tailwind CSS v4, interactive SVG charts |
-| Database | Neon Postgres + Drizzle ORM |
-| Auth     | better-auth (twoFactor + passkey plugins) |
-| Hosting  | Vercel |
+### Built for small teams
 
-## Setup
+Admins and members each manage their own links; admins see everyone's, with an owner column. Read-only **guest** accounts let you share analytics for a demo without handing over control. When someone leaves, deactivate them and take over their links in one step.
 
-1. **Install**
+<img src="docs/images/users.webp" alt="The Users page with role filters, search, a two-factor warning naming one account, and a table of members, admins and a guest" width="100%">
 
-   ```bash
-   npm install
-   ```
+### Security you can see
 
-2. **Configure environment** — copy `.env.example` to `.env` and fill in:
+Passwords, TOTP two-factor and passkeys. Sessions, connected apps and API keys are listed in one place with clear ways to revoke them. Keys about to expire and failed sign-ins are flagged in the navigation, and security events read in plain language. Administrators must turn on two-factor before they can manage anything.
 
-   - `DATABASE_URL` — Neon Postgres connection string
-   - `BETTER_AUTH_SECRET` — long random string
-   - `BETTER_AUTH_URL` — app URL (`http://localhost:3000` locally)
-   - `SETUP_SECRET` — a separate random value of at least 32 characters, required to create the first account
-   - `CRON_SECRET` — a separate random value of at least 32 characters, used by the retention job
-   - `APP_BASE_URL` — public base used to build short URLs and QR codes
-   - `ANALYTICS_HASH_SECRET` — optional dedicated HMAC secret for pseudonymous unique-visitor counting; falls back to `BETTER_AUTH_SECRET`
+<img src="docs/images/settings.webp" alt="Settings with sections for account, security, sessions, connected apps, API keys and activity, flagging keys that expire soon" width="100%">
 
-3. **Create the tables**
+### On your phone, in light and dark
 
-   ```bash
-   npm run db:migrate
-   ```
+Every page works at phone width, and dark mode follows your system or a toggle.
 
-   Migrations live in `drizzle/` and are committed to the repo. To change the schema: edit `src/lib/schema.ts`, run `npm run db:generate` to emit a migration, apply it locally with `npm run db:migrate`, and commit both files. (`npm run db:push` is still available for quick throwaway-dev-DB iteration, but anything meant for production should go through a generated migration.)
+<img src="docs/images/mobile.webp" alt="Three phone screens: the links list, link analytics in light mode, and link analytics in dark mode" width="100%">
 
-4. **Run**
+<img src="docs/images/dark.webp" alt="Link analytics in dark mode" width="100%">
 
-   ```bash
-   npm run dev
-   ```
+### Also included
 
-5. Open `http://localhost:3000` — you'll be sent to `/setup`; enter `SETUP_SECRET` to create the owner account. Afterwards, registration is permanently closed (enforced atomically in the database). The owner must set up TOTP in **Settings** before managing links or users. Accounts created by an administrator must replace their temporary password at first sign-in.
+<table>
+<tr>
+<td width="50%" valign="top">
 
-## Testing
+**Link lifecycle.** Pause links, schedule when they start, expire them, cap clicks, and send inactive traffic to a fallback URL.
+
+**Password protection.** Visitors enter a password before they're redirected. Five wrong guesses per link and IP lock that IP out for 15 minutes.
+
+**Campaigns.** Duplicate links, compose UTM parameters, and save campaign presets in the browser.
+
+**Tags and bulk edits.** Up to 10 tags per link, tag filters, CSV import and export, and bulk lifecycle, tag and ownership changes.
+
+</td>
+<td width="50%" valign="top">
+
+**Privacy mode.** Per link, skip storing raw IP, city and user agent. Unique visitors are counted with a keyed hash.
+
+**REST API.** Expiring bearer keys with read, write and stats scopes, scoped to their owner. Link creation is capped at 30 per hour per user.
+
+**MCP server.** AI assistants such as Claude, ChatGPT, Claude Code and Cursor can create, edit, pause and delete links and read analytics. Connect by signing in with OAuth, or with an API key.
+
+**Private by default.** Destination icons are bundled, QR codes are generated locally, and no URLs are sent to third parties.
+
+</td>
+</tr>
+</table>
+
+## Quick start
+
+You need Node.js and a Postgres database ([Neon](https://neon.tech) works well).
 
 ```bash
-npm test                 # unit tests (no database needed)
-npm run build            # integration tests run against the production build
-TEST_DATABASE_URL=postgresql://user:pass@localhost:5432/linkify_test npm run test:integration
+git clone https://github.com/kanishka-sahoo/linkify.git
+cd linkify
+npm install
+cp .env.example .env   # then fill it in, see below
+npm run db:migrate
+npm run dev
 ```
 
-Integration tests (`tests/integration/`) start the built server on a free port, run migrations against `TEST_DATABASE_URL`, and exercise it over HTTP: API-key auth and scopes, link ownership, click caps and password lockouts under concurrent requests, and privacy mode. **Every table in that database is truncated**, so the harness refuses to run unless the database name ends in `_test`. Without `TEST_DATABASE_URL` the suite is skipped locally; in CI it fails instead. A throwaway database:
+Open `http://localhost:3000`. You'll be sent to `/setup`. Enter your `SETUP_SECRET` to create the owner account; registration then closes for good (enforced atomically in the database). The owner sets up two-factor in **Settings** before managing links or users. Accounts an administrator creates must replace their temporary password at first sign-in.
 
-```bash
-docker run -d --name linkify-test-pg -e POSTGRES_USER=linkify -e POSTGRES_PASSWORD=linkify \
-  -e POSTGRES_DB=linkify_test -p 5432:5432 postgres:17-alpine
-```
+### Configuration
 
-CI runs the build, typecheck, unit tests, and integration tests on every pull request. Merging to `main` requires them to pass.
+| Variable | Required | Description |
+| --- | :---: | --- |
+| `DATABASE_URL` | ✓ | Postgres connection string |
+| `BETTER_AUTH_SECRET` | ✓ | Long random string for signing sessions |
+| `BETTER_AUTH_URL` | ✓ | The app's URL (`http://localhost:3000` locally) |
+| `APP_BASE_URL` | ✓ | Public base used to build short URLs and QR codes, no trailing slash |
+| `SETUP_SECRET` | ✓ | At least 32 random characters; needed once to create the first account |
+| `CRON_SECRET` | ✓ | At least 32 random characters; authenticates the daily maintenance job |
+| `TRUSTED_IP_HEADER` | | Header your proxy sets with the client IP (default `x-real-ip`, which Vercel sets) |
+| `ANALYTICS_HASH_SECRET` | | Separate HMAC secret for unique-visitor counting; defaults to `BETTER_AUTH_SECRET` |
+| `PASSKEY_RP_NAME` | | Name shown in passkey prompts (default `Linkify`) |
+| `ANALYTICS_RETENTION_DAYS` | | Days of raw click data to keep (default 90) |
+| `AUDIT_RETENTION_DAYS` | | Days of security events to keep (default 365) |
+
+Keep `SETUP_SECRET`, `BETTER_AUTH_SECRET` and `CRON_SECRET` distinct.
+
+### Database migrations
+
+Migrations live in `drizzle/` and are committed. To change the schema, edit `src/lib/schema.ts`, run `npm run db:generate` to emit a migration, apply it with `npm run db:migrate`, and commit both. `npm run db:push` is there for throwaway development databases; anything headed for production should go through a generated migration.
 
 ## Deploying to Vercel
 
-1. Push the repo and import it in Vercel (framework auto-detected).
-2. Set every variable in `.env.example` in the project settings (`APP_BASE_URL` and `BETTER_AUTH_URL` = your production origin). Keep `SETUP_SECRET`, `BETTER_AUTH_SECRET`, and `CRON_SECRET` distinct.
-3. Apply migrations to the intended production database with `npm run db:migrate` from a controlled release job or operator shell.
-4. Deploy. Click analytics geo fields (`country`, `city`, `ip`) populate automatically from Vercel's request headers.
+1. Push the repo and import it in Vercel. The framework is detected automatically.
+2. Set every variable from `.env.example` in the project settings, with `APP_BASE_URL` and `BETTER_AUTH_URL` set to your production origin.
+3. Apply migrations to the production database with `npm run db:migrate`, from a controlled release job or an operator shell.
+4. Deploy. Country, city and IP fields fill in automatically from Vercel's request headers.
 
-Normal builds never mutate the database, so preview deployments cannot accidentally migrate production. `npm run db:migrate` applies committed migrations only; it never falls back to `drizzle-kit push`. For a tightly controlled deployment environment, `npm run build:with-migrations` is available explicitly. A pre-existing database created with `db:push` must be baselined manually before adopting committed migrations.
+Normal builds never touch the database, so preview deployments can't migrate production by accident. `npm run db:migrate` applies committed migrations only and never falls back to `drizzle-kit push`. For a tightly controlled environment, `npm run build:with-migrations` is available explicitly. A database created earlier with `db:push` must be baselined by hand before adopting committed migrations.
 
-`vercel.json` applies browser security headers and schedules `/api/internal/cleanup` daily. Vercel authenticates the job with `CRON_SECRET`; it rolls up the previous day's clicks into the `click_daily` table that analytics read from, then removes expired API keys and rate-limit rows, analytics older than `ANALYTICS_RETENTION_DAYS`, and security events older than `AUDIT_RETENTION_DAYS`.
+`vercel.json` sets browser security headers and schedules `/api/internal/cleanup` daily, authenticated with `CRON_SECRET`. The job rolls the previous day's clicks into the `click_daily` table that analytics read from, then removes expired API keys and rate-limit rows, analytics older than `ANALYTICS_RETENTION_DAYS`, and security events older than `AUDIT_RETENTION_DAYS`.
 
-## API
+## REST API
 
-Authenticate with `Authorization: Bearer <key>` (create a scoped, expiring key in **Settings → API keys**). JSON requests must use `Content-Type: application/json`.
+Authenticate with `Authorization: Bearer <key>`. Create a scoped, expiring key in **Settings → API keys**. JSON requests must use `Content-Type: application/json`.
 
 | Method | Path | Description |
-|--------|------|-------------|
+| --- | --- | --- |
 | `GET` | `/api/v1/links` | List links |
-| `POST` | `/api/v1/links` | Create link `{ url, code?, title?, tags?, status?, startsAt?, expiresAt?, expiredRedirectUrl?, maxClicks?, privacyEnabled?, password? }` |
+| `POST` | `/api/v1/links` | Create a link `{ url, code?, title?, tags?, status?, startsAt?, expiresAt?, expiredRedirectUrl?, maxClicks?, privacyEnabled?, password? }` |
 | `GET` | `/api/v1/links/:id` | Get one link |
-| `PATCH` | `/api/v1/links/:id` | Update fields (pass `password: null` to remove protection) |
-| `DELETE` | `/api/v1/links/:id` | Delete link and its clicks |
-| `GET` | `/api/v1/links/:id/stats?days=30` | Aggregated stats (series, countries, referrers, bot split) |
-
-Example:
+| `PATCH` | `/api/v1/links/:id` | Update fields (`password: null` removes protection) |
+| `DELETE` | `/api/v1/links/:id` | Delete a link and its clicks |
+| `GET` | `/api/v1/links/:id/stats?days=30` | Aggregated stats: series, countries, referrers, bot split |
 
 ```bash
 curl -X POST https://your-domain/api/v1/links \
@@ -131,43 +173,39 @@ curl -X POST https://your-domain/api/v1/links \
 
 ## MCP server
 
-`POST /api/mcp` is a [Model Context Protocol](https://modelcontextprotocol.io) server (Streamable HTTP, JSON responses), so AI agents can manage links in plain language. It implements protocol **2026-07-28**: requests are stateless, each carrying its version and capabilities in `_meta` with the mirrored `MCP-Protocol-Version` / `Mcp-Method` / `Mcp-Name` headers, and `server/discover` reports the server's versions and capabilities. Clients still on 2024-11-05 through 2025-11-25 get the older `initialize` handshake on the same endpoint, so both kinds of client work. It authenticates with OAuth or with the same API keys as the REST API (see below). Either way, credentials expire, their owners' account restrictions apply, and they see only their own links (admins see all). Each tool needs one of the credential's scopes, and `tools/list` shows only the tools it can call.
+`POST /api/mcp` is a [Model Context Protocol](https://modelcontextprotocol.io) server, so AI assistants can manage links in plain language. Credentials expire, their owners' account restrictions apply, and they see only their own links (admins see all). Each tool needs one of the credential's scopes, and `tools/list` shows only the tools it can call.
 
 | Tool | Scope | Description |
-|------|-------|-------------|
-| `list_links` | `links:read` | List links, newest first; filter by text, tag, or state (`active`, `paused`, `scheduled`, `expired`, `limit-reached`) |
+| --- | --- | --- |
+| `list_links` | `links:read` | List links, newest first; filter by text, tag or state (`active`, `paused`, `scheduled`, `expired`, `limit-reached`) |
 | `get_link` | `links:read` | One link by id or short code, with its short URL and current state |
 | `create_link` | `links:write` | Create a link (same fields as `POST /api/v1/links`; shares its 30/hour limit) |
-| `update_link` | `links:write` | Change only the given fields: pause/resume, rename, retag, reschedule, `password: null` to remove protection |
+| `update_link` | `links:write` | Change only the given fields: pause or resume, rename, retag, reschedule, `password: null` to remove protection |
 | `delete_link` | `links:write` | Delete a link and its analytics |
-| `get_link_stats` | `stats:read` | 1–365 day analytics: daily series, uniques, bots, outcomes, country/referrer/browser/OS/device |
-| `get_click_log` | `stats:read` | Individual visits, newest first, paginated; privacy-mode links never include IP, city, or user agent |
-| `get_analytics_overview` | `stats:read` | 30-day totals and top links across everything the key can see |
+| `get_link_stats` | `stats:read` | 1–365 day analytics: daily series, uniques, bots, outcomes, country, referrer, browser, OS, device |
+| `get_click_log` | `stats:read` | Individual visits, newest first, paginated; privacy-mode links never include IP, city or user agent |
+| `get_analytics_overview` | `stats:read` | 30-day totals and top links across everything the credential can see |
 
-Writes are audit-logged as `mcp.link.created` / `updated` / `deleted`. Requests with a browser `Origin` from another site are rejected.
+Writes are audit-logged as `mcp.link.created`, `updated` and `deleted`. Requests with a browser `Origin` from another site are rejected.
 
-### Connecting with OAuth (Claude, ChatGPT, …)
+### Connect with OAuth (Claude, ChatGPT and others)
 
-Hosts that support remote MCP servers with OAuth need only the server URL, `https://your-domain/api/mcp`:
+Hosts that support remote MCP servers with OAuth only need the URL, `https://your-domain/api/mcp`:
 
-- **Claude** (claude.ai, Desktop, mobile): *Settings → Connectors → Add custom connector*, paste the URL, then **Connect**.
+- **Claude** (claude.ai, desktop, mobile): *Settings → Connectors → Add custom connector*, paste the URL, then **Connect**.
 - **ChatGPT**: with developer mode on, create a custom connector with the URL and **OAuth** authentication.
 - **Claude Code**: `claude mcp add --transport http linkify https://your-domain/api/mcp`, then `/mcp` to sign in.
 
-The host opens a Linkify page where you sign in (if you aren't already), choose which permissions to grant, and approve. Connected apps appear in **Settings → Connected apps**, where you can disconnect them. Guests and accounts that still need to change their password or (for admins) enable 2FA can't connect apps.
+The host opens a Linkify page where you sign in, choose which permissions to grant, and approve. Permission to change links starts unticked. Connected apps appear in **Settings → Connected apps**, where you can disconnect them. Guests, and accounts that still need to change their password or (for admins) turn on two-factor, can't connect apps.
 
-Under the hood this is OAuth 2.1 as the MCP authorization spec describes it: a `401` from `/api/mcp` points to `/.well-known/oauth-protected-resource/api/mcp` (RFC 9728), which names this app as the authorization server (`/.well-known/oauth-authorization-server`, RFC 8414). Clients register themselves at `/api/oauth/register` (RFC 7591), send the user to `/oauth/authorize` with a PKCE S256 challenge, and exchange the code at `/api/oauth/token`. Access tokens last an hour; refresh tokens rotate on every use and lapse after 30 days without one. `/api/oauth/revoke` (RFC 7009) disconnects an app. OAuth tokens only work on `/api/mcp`, not the REST API.
-
-### Connecting with an API key
-
-Claude Code:
+### Connect with an API key
 
 ```bash
 claude mcp add --transport http linkify https://your-domain/api/mcp \
   --header "Authorization: Bearer lk_..."
 ```
 
-Other clients that take a JSON config (Claude Desktop, Cursor, …):
+Clients that take a JSON config (Claude Desktop, Cursor and others):
 
 ```json
 {
@@ -181,13 +219,63 @@ Other clients that take a JSON config (Claude Desktop, Cursor, …):
 }
 ```
 
-Grant only the scopes the agent needs, whether on the consent screen or the key; for example, `links:read` + `stats:read` for a reporting agent that can't change links.
+Grant only what the assistant needs. For example, `links:read` and `stats:read` for a reporting agent that can't change links.
 
-## Notes
+<details>
+<summary><b>Protocol details</b></summary>
 
-- Redirects issue `302` with `cache-control: no-store` so every hit is counted.
-- Click capture failures never block a redirect — they're logged and swallowed.
+<br>
+
+The server uses Streamable HTTP with JSON responses and implements protocol **2026-07-28**: requests are stateless, each carrying its version and capabilities in `_meta` with the mirrored `MCP-Protocol-Version`, `Mcp-Method` and `Mcp-Name` headers, and `server/discover` reports the server's versions and capabilities. Clients on 2024-11-05 through 2025-11-25 get the older `initialize` handshake on the same endpoint.
+
+Authorization is OAuth 2.1 as the MCP spec describes it. A `401` from `/api/mcp` points to `/.well-known/oauth-protected-resource/api/mcp` (RFC 9728), which names this app as the authorization server (`/.well-known/oauth-authorization-server`, RFC 8414). Clients register at `/api/oauth/register` (RFC 7591), send the user to `/oauth/authorize` with a PKCE S256 challenge, and exchange the code at `/api/oauth/token`. Access tokens last an hour; refresh tokens rotate on every use and lapse after 30 days unused. `/api/oauth/revoke` (RFC 7009) disconnects an app. OAuth tokens (`lka_…`) only work on `/api/mcp`; API keys (`lk_…`) work on both the MCP server and the REST API.
+
+</details>
+
+## Development
+
+```bash
+npm run dev              # dev server on http://localhost:3000
+npm run typecheck
+npm test                 # unit tests, no database needed
+npm run build            # integration tests run against the production build
+TEST_DATABASE_URL=postgresql://user:pass@localhost:5432/linkify_test npm run test:integration
+```
+
+Integration tests in `tests/integration/` start the built server on a free port, run migrations against `TEST_DATABASE_URL`, and exercise it over HTTP: API-key auth and scopes, link ownership, click caps and password lockouts under concurrent requests, OAuth, the MCP server, and privacy mode. **Every table in that database is truncated**, so the harness refuses to run unless the database name ends in `_test`. Without `TEST_DATABASE_URL` the suite is skipped locally; in CI it fails instead. A throwaway database:
+
+```bash
+docker run -d --name linkify-test-pg -e POSTGRES_USER=linkify -e POSTGRES_PASSWORD=linkify \
+  -e POSTGRES_DB=linkify_test -p 5432:5432 postgres:17-alpine
+```
+
+CI runs the build, typecheck, unit tests and integration tests on every pull request, and merging to `main` requires them to pass.
+
+### Stack
+
+| Layer | Choice |
+| --- | --- |
+| App | [TanStack Start](https://tanstack.com/start) (React 19, Vite) |
+| UI | shadcn/ui, Tailwind CSS v4, Geist, hand-built SVG charts |
+| Database | Postgres with [Drizzle ORM](https://orm.drizzle.team) |
+| Auth | [better-auth](https://www.better-auth.com) with two-factor and passkey plugins |
+| Hosting | Vercel |
+
+<details>
+<summary><b>Implementation notes</b></summary>
+
+<br>
+
+- Redirects return `302` with `cache-control: no-store`, so every hit is counted.
+- A failure while recording a click never blocks the redirect; it's logged and skipped.
 - Reserved codes: `dashboard`, `login`, `setup`, `api`.
-- Rate limits live in Postgres, so they hold across serverless instances: sign-in and 2FA endpoints, API keys, public visits, password guesses, and link creation are all throttled.
-- Browser responses include CSP, clickjacking, MIME-sniffing, referrer, permissions, opener, and HSTS protections. TOTP QR codes are generated locally and the secret is never sent to a third-party image service.
+- Rate limits are stored in Postgres, so they hold across serverless instances. Sign-in and two-factor endpoints, API keys, public visits, password guesses and link creation are all throttled.
+- Browser responses include CSP, clickjacking, MIME-sniffing, referrer, permissions, opener and HSTS protections. TOTP QR codes are generated locally; the secret is never sent to an image service.
 - CSV exports neutralize spreadsheet formula prefixes. API and dashboard responses expose only `passwordProtected`, never stored password hashes.
+- Dashboard sparklines cover 30 UTC calendar days and scale to each link's peak, with a minimum scale of ten clicks; the click counts beside them are all-time totals. The analytics comparison uses the preceding window of the same length, including days with no traffic.
+
+</details>
+
+## Credits
+
+Destination icons come from [Simple Icons](https://simpleicons.org), bundled with the app. The country map is adapted from [MapSVG](https://mapsvg.com/maps/world) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); run `node scripts/world-dots.mjs` to regenerate the dot grid from the pinned map package.
