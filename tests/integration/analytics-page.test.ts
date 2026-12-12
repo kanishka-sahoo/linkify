@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { after, before, beforeEach, describe, test } from 'node:test'
 import {
-  client, createApiKey, createUser, migrate, pool, resetDb, sessionCookie, skip, startApp, type App,
+  callServerFn, client, createApiKey, createUser, migrate, pool, query, resetDb, sessionCookie, skip, startApp, type App,
 } from './harness.ts'
 
 // Regression tests for #4
@@ -35,11 +35,25 @@ describe('link analytics page', { skip }, () => {
     assert.match(html, /Clicks over time/)
   })
 
+  test('inline edits are scoped and preserve other fields', async () => {
+    const { body } = await client(app, await createApiKey(ownerId)).create({
+      url: 'https://example.com', code: 'inline', tags: ['launch'], maxClicks: 20,
+    })
+    const other = await sessionCookie(app, await createUser())
+    const edit = (fields: object, actor = cookie) => callServerFn(app, 'editLinkField', { id: body.id, ...fields }, actor)
+    await edit({ title: 'Spring' })
+    await edit({ status: 'paused' })
+    await edit({ title: 'Override' }, other)
+    await edit({ status: 'active' }, other)
+    const [row] = await query('select title, status, tags, max_clicks from links where id = $1', [body.id])
+    assert.deepEqual(row, { title: 'Spring', status: 'paused', tags: ['launch'], max_clicks: 20 })
+  })
+
   test('an unknown code is a 404 inside the dashboard layout', async () => {
     const { status, html } = await page('doesnotexist')
     assert.equal(status, 404)
-    assert.match(html, /Not found/)
-    assert.match(html, /Back to dashboard/)
+    assert.match(html, /Link not found/)
+    assert.match(html, /Go to your links/)
     assert.match(html, /Settings/, 'dashboard navigation should still render')
   })
 
@@ -47,7 +61,7 @@ describe('link analytics page', { skip }, () => {
     await client(app, await createApiKey(await createUser())).create({ url: 'https://example.com', code: 'theirs' })
     const { status, html } = await page('theirs')
     assert.equal(status, 404)
-    assert.match(html, /Not found/)
+    assert.match(html, /Link not found/)
     assert.doesNotMatch(html, /example\.com/)
   })
 

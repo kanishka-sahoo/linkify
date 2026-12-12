@@ -62,7 +62,7 @@ export const getAuthorizationRequest = createServerFn({ method: 'GET' })
     const client = await findClient(data.client_id)
     if (!client) {
       console.warn(`oauth: authorize: unknown client ${String(data.client_id)}`)
-      return { kind: 'invalid', message: 'This app is not registered with Linkify. Try connecting again from the app.' }
+      return { kind: 'invalid', message: 'This app isn’t registered with Linkify, so it can’t sign in.' }
     }
     let redirectUri = str(data.redirect_uri)
     if (!redirectUri && client.redirectUris.length === 1) redirectUri = client.redirectUris[0]

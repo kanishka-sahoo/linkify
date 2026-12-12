@@ -9,6 +9,7 @@ import { hitLimit, resetLimit } from '~/lib/ratelimit'
 import { BodyTooLargeError, readBodyLimited } from '~/lib/http'
 import { getLinkAvailability } from '~/lib/link-domain'
 import type { ClickOutcome } from '~/lib/click-stats'
+import { FOLD_PATH } from '~/lib/brand'
 
 function page(title: string, body: string, status = 200) {
   return new Response(
@@ -17,23 +18,44 @@ function page(title: string, body: string, status = 200) {
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>${title} — Linkify</title>
+<title>${title} · Linkify</title>
 <style>
-  :root { color-scheme: dark }
-  body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
-         background: #0a0a0a; color: #fafafa; font-family: system-ui, sans-serif }
-  .card { width: 100%; max-width: 22rem; padding: 2rem; text-align: center }
-  h1 { font-size: 1.5rem; margin: 0 0 .5rem }
-  p { color: #a1a1aa; margin: 0 0 1.5rem; font-size: .925rem }
-  form { display: flex; flex-direction: column; gap: .75rem }
-  input { padding: .6rem .8rem; border-radius: .5rem; border: 1px solid #27272a; background: #18181b; color: #fafafa; font-size: 1rem; outline: none }
-  input:focus { border-color: #52525b }
-  button { padding: .6rem; border-radius: .5rem; border: 0; background: #fafafa; color: #0a0a0a; font-weight: 600; font-size: 1rem; cursor: pointer }
-  button:hover { background: #d4d4d8 }
-  .err { color: #f87171; font-size: .85rem; margin: 0 }
+  :root { color-scheme: light dark; --bg: #ffffff; --fg: #182238; --muted: #58677d; --line: #dfe5ef; --field-line: #cbd4e4; --field: #ffffff;
+          --brand: #304ccc; --on-brand: #ffffff; --ring: #304ccc; --chip: #edf1fa; --soft: #f6f8fc; --err: #b42318; --err-bg: #fdecea }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #1a1e25; --fg: #e7eaf0; --muted: #b9c0cc; --line: #2c323c; --field-line: #424a57; --field: #15181d;
+            --brand: #405ed7; --on-brand: #ffffff; --ring: #a7baff; --chip: #2f3540; --soft: #121519; --err: #ffb4ab; --err-bg: #3b1d22 }
+  }
+  * { box-sizing: border-box }
+  body { margin: 0; min-height: 100dvh; display: grid; place-items: center; padding: 1.25rem;
+         background: var(--soft); color: var(--fg); font: 16px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+         -webkit-font-smoothing: antialiased }
+  main { width: 100%; max-width: 25rem; background: var(--bg); border: 1px solid var(--line); border-radius: 1.1rem; padding: 2rem }
+  @media (max-width: 30rem) { main { padding: 1.5rem } }
+  .mark { display: grid; place-items: center; width: 2.5rem; height: 2.5rem; margin-bottom: 1.75rem; border-radius: .6rem;
+          background: #304ccc; color: #fff }
+  h1 { font-size: 1.5rem; line-height: 1.2; letter-spacing: -.02em; margin: 0 0 .5rem; font-weight: 600; font-synthesis: none }
+  p { color: var(--muted); margin: 0 0 1.5rem; text-wrap: pretty }
+  code { font: .88em ui-monospace, "SF Mono", Menlo, monospace; color: var(--fg); background: var(--chip); padding: .15em .45em; border-radius: .35em; overflow-wrap: anywhere }
+  form { display: grid; gap: .75rem }
+  label { font-size: .875rem; font-weight: 500 }
+  input { height: 2.75rem; padding: 0 .85rem; border-radius: .6rem; border: 1px solid var(--field-line); background: var(--field);
+          color: var(--fg); font: inherit }
+  input:focus-visible { outline: none; border-color: var(--ring); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 28%, transparent) }
+  button:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px }
+  button { height: 2.75rem; border-radius: .6rem; border: 0; background: var(--brand); color: var(--on-brand);
+           font: 600 1rem/1 inherit; font-family: inherit; cursor: pointer }
+  button:hover { filter: brightness(1.08) }
+  button:disabled, input:disabled { opacity: .55; cursor: not-allowed }
+  .err { color: var(--err); background: var(--err-bg); padding: .6rem .75rem; border-radius: .6rem; font-size: .9rem; margin: 0 0 1rem }
+  .foot { margin: 1.75rem 0 0; padding-top: 1rem; border-top: 1px solid var(--line); font-size: .85rem }
 </style>
 </head>
-<body><div class="card">${body}</div></body>
+<body><main>
+<div class="mark" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="${FOLD_PATH}"/></svg></div>
+${body}
+<p class="foot">Short link powered by Linkify.</p>
+</main></body>
 </html>`,
     {
       status,
@@ -108,10 +130,13 @@ function unavailable(link: typeof links.$inferSelect) {
     return { outcome: 'fallback', response: redirectResponse(availability.fallbackUrl) } as const
   }
   const messages = {
-    paused: ['Link paused', 'This short link is temporarily unavailable.'],
-    scheduled: ['Not active yet', `This short link activates ${link.startsAt ? new Date(link.startsAt).toLocaleString() : 'later'}.`],
-    expired: ['Link expired', 'This short link is no longer active.'],
-    'limit-reached': ['Visit limit reached', 'This short link has reached its visit limit.'],
+    paused: ['This link is paused', 'Its owner turned it off for now. Try again later, or ask whoever shared it.'],
+    scheduled: [
+      'This link isn’t open yet',
+      `It starts working ${link.startsAt ? new Date(link.startsAt).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' }) + ' UTC' : 'later'}.`,
+    ],
+    expired: ['This link has expired', 'Its owner set it to stop working after a certain date. Ask whoever shared it for a new one.'],
+    'limit-reached': ['This link has been used up', 'Its owner limited how many times it can be opened, and that limit has been reached.'],
   } as const
   const [title, message] = messages[availability.state]
   const status = availability.state === 'expired' ? 410 : 403
@@ -134,13 +159,14 @@ function escapeHtml(value: string) {
 
 const passwordForm = (code: string, error = false, lockedRetrySec = 0) =>
   page(
-    'Protected link',
-    `<h1>Protected link</h1>
-     <p>This link requires a password to continue.</p>
-     ${lockedRetrySec > 0 ? `<p class="err">Too many attempts — try again in ${Math.ceil(lockedRetrySec / 60)} min.</p>` : ''}
-     ${!lockedRetrySec && error ? '<p class="err">Incorrect password, try again.</p>' : ''}
+    'Password required',
+    `<h1>Password required</h1>
+     <p>Enter the password for <code>/${escapeHtml(code)}</code> to continue.</p>
+     ${lockedRetrySec > 0 ? `<p class="err" role="alert">Too many wrong attempts. Try again in ${Math.ceil(lockedRetrySec / 60)} min.</p>` : ''}
+     ${!lockedRetrySec && error ? '<p class="err" role="alert">That password is wrong. Check it with the person who shared the link.</p>' : ''}
      <form method="POST" action="/${escapeHtml(encodeURIComponent(code))}">
-       <input type="password" name="password" placeholder="Password" maxlength="128" autocomplete="current-password" autofocus required ${lockedRetrySec > 0 ? 'disabled' : ''} />
+       <label for="pw">Password</label>
+       <input id="pw" type="password" name="password" maxlength="128" autocomplete="current-password" autofocus required ${lockedRetrySec > 0 ? 'disabled' : ''} />
        <button type="submit" ${lockedRetrySec > 0 ? 'disabled' : ''}>Continue</button>
      </form>`,
     lockedRetrySec > 0 ? 429 : error ? 401 : 200,
@@ -166,7 +192,7 @@ async function visitAllowed(link: typeof links.$inferSelect, request: Request) {
 }
 
 const tooManyRequests = () =>
-  page('Too many requests', '<h1>Too many requests</h1><p>Please try again shortly.</p>', 429)
+  page('Too many requests', '<h1>Slow down a little</h1><p>This link was opened too many times from your network in the last minute. Try again shortly.</p>', 429)
 
 async function resolve(code: string) {
   const [link] = await db.select().from(links).where(eq(links.code, code))
@@ -179,7 +205,7 @@ export const Route = createFileRoute('/$code')({
       GET: async ({ request, params }) => {
         const link = await resolve(params.code)
         if (!link) {
-          return page('Not found', '<h1>404</h1><p>This link doesn\'t exist or was deleted.</p>', 404)
+          return page('Not found', '<h1>This link doesn’t exist</h1><p>Check the address for typos. It may also have been deleted or renamed by its owner.</p>', 404)
         }
         if (!(await visitAllowed(link, request))) return tooManyRequests()
         const inactive = unavailable(link)
@@ -201,7 +227,7 @@ export const Route = createFileRoute('/$code')({
       POST: async ({ request, params }) => {
         const link = await resolve(params.code)
         if (!link) {
-          return page('Not found', '<h1>404</h1><p>This link doesn\'t exist or was deleted.</p>', 404)
+          return page('Not found', '<h1>This link doesn’t exist</h1><p>Check the address for typos. It may also have been deleted or renamed by its owner.</p>', 404)
         }
         if (!(await visitAllowed(link, request))) return tooManyRequests()
         const inactive = unavailable(link)

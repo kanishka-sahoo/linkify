@@ -1,7 +1,7 @@
+import { CopyLink, ShareLink } from './link-tools'
 import { useState, type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
-import { toast } from 'sonner'
-import { BarChart3, Copy, ExternalLink, QrCode } from 'lucide-react'
+import { BarChart3, ExternalLink, QrCode } from 'lucide-react'
 import type { SafeLink } from '~/lib/link-domain'
 import { Button } from '~/components/ui/button'
 import {
@@ -150,15 +150,7 @@ export function LinkDetailsSheet({ link, ownerOf, onClose, onShowQr }: {
                 </div>
               </SheetDescription>
               <div className="mt-2 flex flex-wrap gap-2">
-                <Button
-                  variant="outline" size="sm"
-                  onClick={async () => {
-                    await navigator.clipboard.writeText(`${window.location.origin}/${shown.code}`)
-                    toast.success('Short link copied')
-                  }}
-                >
-                  <Copy /> Copy link
-                </Button>
+                <CopyLink code={shown.code} /><ShareLink code={shown.code} />
                 <Button variant="outline" size="sm" onClick={() => onShowQr(shown)}>
                   <QrCode /> QR code
                 </Button>

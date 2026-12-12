@@ -1,13 +1,13 @@
 import { createFileRoute, redirect, useRouter } from '@tanstack/react-router'
 import { useState } from 'react'
-import { toast } from 'sonner'
 import { ArrowLeft, KeyRound } from 'lucide-react'
 import { getBootstrap } from '~/lib/session'
 import { authClient } from '~/lib/auth-client'
 import { Button } from '~/components/ui/button'
 import { Input } from '~/components/ui/input'
+import { PasswordInput } from '~/components/password-input'
 import { Label } from '~/components/ui/label'
-import { AuthCard, AuthShell } from '~/components/auth-shell'
+import { AuthCard, AuthShell, SignInPanel, hostOf } from '~/components/auth-shell'
 
 /**
  * Where to go after signing in: a same-origin path (e.g. back to an app's
@@ -25,9 +25,10 @@ export const Route = createFileRoute('/login')({
     return target ? { redirect: target } : {}
   },
   beforeLoad: async ({ search }) => {
-    const { needsSetup, user } = await getBootstrap()
+    const { needsSetup, user, shortBase } = await getBootstrap()
     if (needsSetup) throw redirect({ to: '/setup' })
     if (user) throw redirect({ href: search.redirect ?? '/dashboard' })
+    return { host: hostOf(shortBase) }
   },
   component: LoginPage,
 })
@@ -35,6 +36,8 @@ export const Route = createFileRoute('/login')({
 function LoginPage() {
   const router = useRouter()
   const { redirect: target } = Route.useSearch()
+  const { host } = Route.useRouteContext()
+  const [error, setError] = useState('')
   const done = () => router.navigate({ href: target ?? '/dashboard' })
   const [login, setLogin] = useState('')
   const [password, setPassword] = useState('')
@@ -45,6 +48,7 @@ function LoginPage() {
   async function onPasswordSubmit(e: React.FormEvent) {
     e.preventDefault()
     setLoading(true)
+    setError('')
     // better-auth signals a pending 2FA challenge via twoFactorRedirect
     const onSuccess = ({ data }: { data: unknown }) => {
       if ((data as { twoFactorRedirect?: boolean })?.twoFactorRedirect) {
@@ -58,16 +62,17 @@ function LoginPage() {
       ? await authClient.signIn.email({ email: login.trim(), password }, { onSuccess })
       : await authClient.signIn.username({ username: login.trim(), password }, { onSuccess })
     setLoading(false)
-    if (error) toast.error(error.message ?? 'Sign in failed')
+    if (error) setError(error.status === 401 ? 'Incorrect email, username, or password.' : error.message ?? 'Sign-in failed. Try again.')
   }
 
   async function onTotpSubmit(e: React.FormEvent) {
     e.preventDefault()
     setLoading(true)
+    setError('')
     const { error } = await authClient.twoFactor.verifyTotp({ code: totpCode })
     setLoading(false)
     if (error) {
-      toast.error(error.message ?? 'Invalid code')
+      setError('That code didn’t match. Codes change every 30 seconds, so use the current one.')
       return
     }
     done()
@@ -75,22 +80,24 @@ function LoginPage() {
 
   async function onPasskey() {
     setLoading(true)
+    setError('')
     const { error } = await authClient.signIn.passkey()
     setLoading(false)
     if (error) {
-      if (error.status !== 400) toast.error(error.message ?? 'Passkey sign-in failed')
+      if (error.status !== 400) setError(error.message ?? 'Passkey sign-in failed. Try again or use your password.')
       return
     }
     done()
   }
 
   return (
-    <AuthShell>
+    <AuthShell aside={<SignInPanel host={host} />}>
       <AuthCard
-        title={awaitingTotp ? 'Two-factor authentication' : 'Sign in'}
-        description={awaitingTotp ? 'Enter the 6-digit code from your authenticator app.' : 'Welcome back. Sign in to manage your links.'}
-        footer={!awaitingTotp && 'Accounts are created by an administrator.'}
+        title={awaitingTotp ? 'Enter your code' : 'Sign in'}
+        description={awaitingTotp ? 'Open your authenticator app and enter the 6-digit code for Linkify.' : <>Manage your short links on {host ?? 'this domain'}.</>}
+        footer={!awaitingTotp && 'No account? Ask an administrator to add you.'}
       >
+        {error && <p role="alert" className="mb-5 rounded-lg bg-destructive/10 px-3 py-2.5 text-sm text-destructive">{error}</p>}
         {awaitingTotp ? (
           <form onSubmit={onTotpSubmit} className="grid gap-4">
             <div className="grid gap-2">
@@ -102,18 +109,18 @@ function LoginPage() {
                 pattern="[0-9]{6}"
                 maxLength={6}
                 placeholder="123456"
-                className="h-11 text-center font-mono text-lg tracking-[0.4em]"
+                className="h-12 text-center font-mono text-xl tracking-[0.5em]"
                 value={totpCode}
                 onChange={(e) => setTotpCode(e.target.value)}
                 autoFocus
                 required
               />
             </div>
-            <Button type="submit" className="h-10" disabled={loading}>
+            <Button type="submit" className="h-11" disabled={loading}>
               {loading ? 'Verifying…' : 'Verify'}
             </Button>
-            <Button type="button" variant="ghost" className="text-muted-foreground" onClick={() => setAwaitingTotp(false)}>
-              <ArrowLeft /> Back
+            <Button type="button" variant="ghost" className="text-muted-foreground" onClick={() => { setAwaitingTotp(false); setError('') }}>
+              <ArrowLeft /> Use a different account
             </Button>
           </form>
         ) : (
@@ -126,7 +133,7 @@ function LoginPage() {
                   autoComplete="username"
                   autoCapitalize="none"
                   spellCheck={false}
-                  className="h-10"
+                  className="h-11"
                   value={login}
                   onChange={(e) => setLogin(e.target.value)}
                   autoFocus
@@ -135,17 +142,16 @@ function LoginPage() {
               </div>
               <div className="grid gap-2">
                 <Label htmlFor="password">Password</Label>
-                <Input
+                <PasswordInput
                   id="password"
-                  type="password"
                   autoComplete="current-password"
-                  className="h-10"
+                  className="h-11"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   required
                 />
               </div>
-              <Button type="submit" className="h-10" disabled={loading}>
+              <Button type="submit" className="h-11" disabled={loading}>
                 {loading ? 'Signing in…' : 'Sign in'}
               </Button>
             </form>
@@ -154,7 +160,7 @@ function LoginPage() {
               or
               <span className="h-px flex-1 bg-border" />
             </div>
-            <Button type="button" variant="outline" className="h-10" onClick={onPasskey} disabled={loading}>
+            <Button type="button" variant="outline" className="h-11" onClick={onPasskey} disabled={loading}>
               <KeyRound /> Sign in with a passkey
             </Button>
           </div>

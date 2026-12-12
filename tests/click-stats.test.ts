@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { fillDailySeries, seriesStart, summarizeClickStats, type StatsRow } from '../src/lib/click-stats.ts'
+import { compareDays, fillDailySeries, seriesStart, summarizeClickStats, type StatsRow } from '../src/lib/click-stats.ts'
 
 const now = new Date('2026-09-26T15:30:00Z')
 
@@ -72,4 +72,10 @@ test('summarizeClickStats totals outcomes separately from breakdowns', () => {
   const stats = summarizeClickStats(rows, seriesStart(1, now), now)
   assert.deepEqual(stats.outcomes, { redirected: 4, fallback: 2, blocked: 0, password_failed: 1 })
   assert.equal(stats.human, 4)
+})
+
+test('previous clicks align by UTC calendar day, including leap day and gaps', () => {
+  const days = fillDailySeries([], new Date('2024-03-01'), new Date('2024-03-02'))
+  const rows = compareDays(days, [{ day: '2024-02-29', count: 7 }])
+  assert.deepEqual(rows.map(row => [row.previousDay, row.previous]), [['2024-02-28', 0], ['2024-02-29', 7]])
 })

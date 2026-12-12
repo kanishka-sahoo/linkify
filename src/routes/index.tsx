@@ -1,53 +1,53 @@
 import { Link, createFileRoute, redirect } from '@tanstack/react-router'
-import { ArrowRight, BarChart3, CalendarClock, ShieldCheck } from 'lucide-react'
+import { BarChart3, CalendarClock, LockKeyhole } from 'lucide-react'
 import { getBootstrap } from '~/lib/session'
 import { Button } from '~/components/ui/button'
-import { AuthShell, BrandMark } from '~/components/auth-shell'
+import { AuthShell, FoldPanel, hostOf } from '~/components/auth-shell'
 
 export const Route = createFileRoute('/')({
   beforeLoad: async () => {
-    const { needsSetup, user } = await getBootstrap()
+    const { needsSetup, user, shortBase } = await getBootstrap()
     if (needsSetup) throw redirect({ to: '/setup' })
-    return { signedIn: Boolean(user) }
+    return { signedIn: Boolean(user), host: hostOf(shortBase) }
   },
   component: HomePage,
 })
 
 const FEATURES = [
-  { icon: BarChart3, title: 'Click analytics', text: 'Countries, referrers, devices, and bots for every link.' },
-  { icon: CalendarClock, title: 'Schedules and limits', text: 'Start and expiry times, click caps, and fallback URLs.' },
-  { icon: ShieldCheck, title: 'Protection', text: 'Password-protected links and a privacy mode.' },
+  { icon: BarChart3, title: 'See where clicks come from', text: 'Countries, referrers, devices, and bots for every link.' },
+  { icon: CalendarClock, title: 'Decide when links work', text: 'Start and expiry times, click limits, and a fallback address.' },
+  { icon: LockKeyhole, title: 'Password-protect links', text: 'Ask visitors for a password before they continue.' },
 ]
 
 /** What visitors see at the root of a Linkify deployment: what this is, and the way in. */
 function HomePage() {
-  const { signedIn } = Route.useRouteContext()
+  const { signedIn, host } = Route.useRouteContext()
   return (
-    <AuthShell>
-      <div className="grid w-full max-w-3xl justify-items-center gap-10 text-center motion-safe:animate-rise-in">
-        <div className="grid justify-items-center gap-5">
-          <BrandMark className="size-12" />
-          <div className="grid gap-3">
-            <h1 className="text-balance text-3xl font-semibold tracking-tight sm:text-4xl">Short links on this domain</h1>
-            <p className="mx-auto max-w-md text-pretty text-muted-foreground">
-              Links here are created and managed with Linkify. Sign in to create links and see their analytics.
-            </p>
+    <AuthShell aside={<FoldPanel host={host} />}>
+      <div className="grid w-full max-w-md gap-10">
+        <div className="grid gap-5">
+          <h1 className="text-balance text-4xl font-semibold leading-[1.1] tracking-tight sm:text-5xl">
+            Short links on {host ?? 'this domain'}
+          </h1>
+          <p className="max-w-sm text-pretty text-lg text-muted-foreground">
+            A link shortener for teams who want links on their own domain, not someone else’s.
+          </p>
+          <div>
+            <Button asChild size="lg" className="h-11 min-w-40 px-6 text-base max-sm:w-full">
+              {signedIn ? <Link to="/dashboard">Open your links</Link> : <Link to="/login">Sign in</Link>}
+            </Button>
           </div>
-          <Button asChild size="lg" className="px-6">
-            {signedIn
-              ? <Link to="/dashboard">Open dashboard <ArrowRight /></Link>
-              : <Link to="/login">Sign in <ArrowRight /></Link>}
-          </Button>
         </div>
-        <ul className="grid w-full gap-px overflow-hidden rounded-xl border bg-border text-left shadow-sm sm:grid-cols-3">
+        <ul className="grid gap-5">
           {FEATURES.map(({ icon: Icon, title, text }) => (
-            <li key={title} className="grid content-start gap-2 bg-card p-5">
-              <Icon className="size-4 text-muted-foreground" />
-              <div className="text-sm font-medium">{title}</div>
-              <p className="text-sm text-muted-foreground">{text}</p>
+            <li key={title} className="grid grid-cols-[1.25rem_1fr] gap-x-3 gap-y-0.5">
+              <Icon aria-hidden className="mt-0.5 size-[18px] text-primary" />
+              <span className="font-medium">{title}</span>
+              <span className="col-start-2 text-sm text-muted-foreground">{text}</span>
             </li>
           ))}
         </ul>
+        <FoldPanel host={host} compact className="lg:hidden" />
       </div>
     </AuthShell>
   )

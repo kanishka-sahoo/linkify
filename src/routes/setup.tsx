@@ -5,18 +5,22 @@ import { getBootstrap } from '~/lib/session'
 import { authClient } from '~/lib/auth-client'
 import { Button } from '~/components/ui/button'
 import { Input } from '~/components/ui/input'
+import { PasswordInput } from '~/components/password-input'
 import { Label } from '~/components/ui/label'
-import { AuthCard, AuthShell } from '~/components/auth-shell'
+import { AuthCard, AuthShell, HostPanel, hostOf } from '~/components/auth-shell'
 
 export const Route = createFileRoute('/setup')({
   beforeLoad: async () => {
-    if (!(await getBootstrap()).needsSetup) throw redirect({ to: '/login' })
+    const { needsSetup, shortBase } = await getBootstrap()
+    if (!needsSetup) throw redirect({ to: '/login' })
+    return { host: hostOf(shortBase) }
   },
   component: SetupPage,
 })
 
 function SetupPage() {
   const router = useRouter()
+  const { host } = Route.useRouteContext()
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -44,52 +48,56 @@ function SetupPage() {
   }
 
   return (
-    <AuthShell>
+    <AuthShell aside={<HostPanel host={host} />}>
       <AuthCard
-        title="Welcome to Linkify"
-        description="Create the first administrator account. This is a one-time setup."
-        footer="You can invite members and guests from the dashboard afterwards."
+        title="Set up Linkify"
+        description="Create the administrator account. You only do this once."
+        footer="After this, you can add members and guests from the Users page."
       >
+        <p className="-mt-4 mb-6 text-pretty text-sm text-muted-foreground">
+          Links will start with <span className="font-medium text-foreground">{host ?? 'your domain'}/</span>. That comes from{' '}
+          <code className="font-mono">APP_BASE_URL</code>; if it’s wrong, fix it and redeploy before sharing links.
+        </p>
         <form onSubmit={onSubmit} className="grid gap-4">
-          <div className="grid gap-2 rounded-lg border bg-muted/30 p-3">
+          <div className="grid gap-2 rounded-xl border-2 border-primary/25 bg-accent/50 p-4">
             <Label htmlFor="setup-secret">Setup secret</Label>
-            <Input
+            <PasswordInput
               id="setup-secret"
-              type="password"
               value={setupSecret}
               onChange={(e) => setSetupSecret(e.target.value)}
               autoComplete="off"
+              className="h-11 bg-background"
               autoFocus
               required
             />
             <p className="text-xs text-muted-foreground">
-              The <code className="font-mono">SETUP_SECRET</code> from the deployment environment.
+              The value of <code className="font-mono">SETUP_SECRET</code> in your deployment’s environment variables. It proves you run this server.
             </p>
           </div>
+          <h2 className="mt-2 text-sm font-semibold">Administrator account</h2>
           <div className="grid gap-2">
             <Label htmlFor="name">Name</Label>
-            <Input id="name" className="h-10" value={name} onChange={(e) => setName(e.target.value)} required />
+            <Input id="name" className="h-11" value={name} onChange={(e) => setName(e.target.value)} required />
           </div>
           <div className="grid gap-2">
             <Label htmlFor="email">Email</Label>
-            <Input id="email" type="email" autoComplete="email" className="h-10" value={email} onChange={(e) => setEmail(e.target.value)} required />
+            <Input id="email" type="email" autoComplete="email" className="h-11" value={email} onChange={(e) => setEmail(e.target.value)} required />
           </div>
           <div className="grid gap-2">
             <Label htmlFor="password">Password</Label>
-            <Input
+            <PasswordInput
               id="password"
-              type="password"
               autoComplete="new-password"
               minLength={12}
               maxLength={128}
-              className="h-10"
+              className="h-11"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               required
             />
             <p className="text-xs text-muted-foreground">At least 12 characters.</p>
           </div>
-          <Button type="submit" className="h-10" disabled={loading}>
+          <Button type="submit" className="h-11" disabled={loading}>
             {loading ? 'Creating…' : 'Create account'}
           </Button>
         </form>

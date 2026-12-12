@@ -66,6 +66,8 @@ describe('guest accounts', { skip }, () => {
     const attempts = [
       guest('createLink', { url: 'https://evil.example' }),
       guest('updateLink', { id: sharedLink.id, code: 'shared', url: 'https://evil.example' }),
+      guest('editLinkField', { id: sharedLink.id, title: 'New title' }),
+      guest('editLinkField', { id: sharedLink.id, status: 'paused' }),
       guest('deleteLink', { id: sharedLink.id }),
       guest('bulkDeleteLinks', { ids: [sharedLink.id] }),
       guest('bulkExpireLinks', { ids: [sharedLink.id] }),

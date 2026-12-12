@@ -64,8 +64,8 @@ export async function rollupClicks(now = new Date()) {
  * from `click_daily`, the rest from `clicks`. Unique visitors over the whole
  * range can't be summed from daily rows, so that count reads `clicks` directly.
  */
-export async function getClickStats(linkId: string, days: number) {
-  const since = seriesStart(days)
+export async function getClickStats(linkId: string, days: number, now = new Date()) {
+  const since = seriesStart(days, now)
   const sinceDay = since.toISOString().slice(0, 10)
 
   // A distinct subquery hashes where count(distinct) sorts: ~2x faster on large ranges.
@@ -102,5 +102,21 @@ export async function getClickStats(linkId: string, days: number) {
     ) r
     group by 1, 2, 3`)
 
-  return { ...summarizeClickStats(rows, since), uniqueVisitors: await uniqueVisitors }
+  return { ...summarizeClickStats(rows, since, now), uniqueVisitors: await uniqueVisitors }
+}
+
+/** Only totals are needed for the comparison, so skip the breakdowns and visitor hashes. */
+export async function previousClicks(linkId: string, days: number, now: Date) {
+  const start = seriesStart(days * 2, now).toISOString().slice(0, 10)
+  const end = seriesStart(days, now).toISOString().slice(0, 10)
+  const { rows } = await db.execute<{ day: string, count: number }>(sql`
+    select day::text, sum(count)::int as count from ${clickDaily}
+    where link_id = ${linkId} and dimension = 'bot' and day >= ${start}::date and day < ${end}::date
+    group by day
+    union all
+    select timestamp::date::text, count(*)::int from ${clicks}
+    where link_id = ${linkId} and outcome = 'redirected'
+      and timestamp >= greatest(${start}::date, ${ROLLED_UNTIL})::timestamp and timestamp < ${end}::timestamp
+    group by timestamp::date`)
+  return rows
 }

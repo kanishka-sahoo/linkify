@@ -14,9 +14,9 @@ import { GUEST_READ_ONLY, accountRestriction, isGuest } from './account-policy'
 import {
   normalizeTags, parseLinkInput, safeLink, validateCode,
 } from './link-domain'
-import { getClickStats } from './stats'
-import { ownedByClause } from './link-access'
-import { overviewFor } from './link-service'
+import { getClickStats, previousClicks } from './stats'
+import { accessibleById, ownedByClause } from './link-access'
+import { compareDays, seriesStart } from './click-stats'
 import { parseClickLogCursor, parseClickLogFilter, queryClickLog, withoutPersonalData } from './click-log'
 
 export {
@@ -115,6 +115,28 @@ export const createLink = createServerFn({ method: 'POST' })
       headers: getRequestHeaders(),
     })
     return safeLink(row)
+  })
+
+/** Inline edits must not overwrite unrelated fields from a stale row. */
+export const editLinkField = createServerFn({ method: 'POST' })
+  .validator((input: unknown) => {
+    const value = asObject(input)
+    const id = parseId(input)
+    if (typeof value.title === 'string') {
+      return { id, title: parseLinkInput({ title: value.title }, true).title ?? null }
+    }
+    if (value.status !== 'paused' && value.status !== 'active') throw new Error('Invalid status')
+    return { id, status: value.status as 'paused' | 'active' }
+  })
+  .handler(async ({ data }) => {
+    const actor = await requireEditor()
+    const { id, ...fields } = data
+    const [row] = await db.update(links).set({ ...fields, updatedAt: new Date() })
+      .where(accessibleById(id, actor)).returning({ id: links.id })
+    if (!row) throw new Error('Link not found')
+    await auditEvent({ action: 'link.updated', actorUserId: actor.id, targetType: 'link',
+      targetId: id, headers: getRequestHeaders() })
+    return row
   })
 
 export const updateLink = createServerFn({ method: 'POST' })
@@ -414,13 +436,16 @@ export const getLinkStats = createServerFn({ method: 'GET' })
   .handler(async ({ data }) => {
     const { link } = await viewableLink(data.code)
     const days = Math.min(Math.max(data.days ?? 30, 1), 365)
-    const stats = await getClickStats(link.id, days)
+    const now = new Date()
+    const [stats, previous] = await Promise.all([
+      getClickStats(link.id, days, now), previousClicks(link.id, days, now),
+    ])
     const { country, referrer, browser, os, device } = stats.breakdowns
 
     return {
       link: safeLink(link),
-      series: stats.series,
-      byCountry: country.slice(0, 12),
+      series: compareDays(stats.series, previous),
+      byCountry: country,
       byReferrer: referrer.slice(0, 12),
       byBrowser: browser.slice(0, 8),
       byOs: os.slice(0, 8),
@@ -452,7 +477,28 @@ export const getClickLog = createServerFn({ method: 'GET' })
   })
 
 export const getOverview = createServerFn({ method: 'GET' }).handler(async () => {
-  return overviewFor(await requireUser())
+  const owned = ownedByClause(await requireUser())
+  const start = seriesStart(30).toISOString().slice(0, 10)
+  // Group once across visible links. Never issue one query per row.
+  const { rows } = await db.execute<{ id: string | null, bucket: number, count: number, bots: number, visitors: number }>(sql`
+    select ${clicks.linkId} as id, ${clicks.timestamp}::date - ${start}::date as bucket,
+      count(*)::int as count, count(*) filter (where ${clicks.isBot})::int as bots,
+      count(distinct ${clicks.visitorHash}) filter (where not ${clicks.isBot})::int as visitors
+    from ${clicks} join ${links} on ${links.id} = ${clicks.linkId}
+    where ${clicks.timestamp} >= ${start}::timestamp and ${clicks.outcome} = 'redirected' and ${owned ?? sql`true`}
+    group by grouping sets ((1, 2), ())`)
+  const totals = rows.find(row => row.id === null)
+  const daily: number[] = Array(30).fill(0)
+  const trends = new Map<string, number[]>()
+  for (const { id, bucket, count } of rows) {
+    if (!id || bucket < 0 || bucket >= daily.length) continue
+    daily[bucket] += count
+    const values = trends.get(id) ?? Array(30).fill(0)
+    values[bucket] = count
+    trends.set(id, values)
+  }
+  return { daily, trends: Object.fromEntries(trends), clicks30d: totals?.count ?? 0,
+    bots30d: totals?.bots ?? 0, unique30d: totals?.visitors ?? 0 }
 })
 
 // ---------- api keys ----------

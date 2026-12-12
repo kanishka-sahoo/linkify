@@ -111,3 +111,12 @@ export function summarizeClickStats(rows: StatsRow[], since: Date, now = new Dat
     outcomes,
   }
 }
+
+/** Align equal-length UTC windows, including days with no traffic. */
+export function compareDays(series: DailyPoint[], previous: { day: string, count: number }[]) {
+  const counts = new Map(previous.map(({ day, count }) => [day, count]))
+  return series.map(point => {
+    const previousDay = new Date(Date.parse(point.day) - series.length * DAY_MS).toISOString().slice(0, 10)
+    return { ...point, previous: counts.get(previousDay) ?? 0, previousDay }
+  })
+}

@@ -9,7 +9,7 @@ const Checkbox = React.forwardRef<
     type="checkbox"
     ref={ref}
     className={cn(
-      'h-4 w-4 shrink-0 cursor-pointer rounded-sm border border-primary accent-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50',
+      'link-checkbox size-4 shrink-0 cursor-pointer appearance-none rounded-[4px] border border-muted-foreground/60 bg-card checked:border-primary checked:bg-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50',
       className,
     )}
     {...props}
