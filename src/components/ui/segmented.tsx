@@ -10,7 +10,7 @@ export function Segmented<T extends string | number>({ value, options, onChange,
   className?: string
 }) {
   return (
-    <div role="group" aria-label={label} className={cn('inline-flex gap-0.5 rounded-lg border bg-muted/60 p-0.5', className)}>
+    <div role="group" aria-label={label} className={cn('inline-flex gap-0.5 rounded-lg border bg-muted p-0.5', className)}>
       {options.map((o) => {
         const active = o.value === value
         return (
@@ -22,7 +22,7 @@ export function Segmented<T extends string | number>({ value, options, onChange,
             className={cn(
               'flex h-8 flex-1 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-3 text-sm font-medium transition-colors',
               'focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
-              active ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
+              active ? 'bg-card text-primary shadow-sm ring-1 ring-border' : 'text-muted-foreground hover:text-foreground',
             )}
           >
             {o.label}

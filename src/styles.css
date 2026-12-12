@@ -1,63 +1,78 @@
 @import "tailwindcss";
 
+@font-face {
+  font-family: "Geist Variable";
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("@fontsource-variable/geist/files/geist-latin-wght-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Geist Mono Variable";
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("@fontsource-variable/geist-mono/files/geist-mono-latin-wght-normal.woff2") format("woff2");
+}
+
 @custom-variant dark (&:is(.dark *));
 
 :root {
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
+  --background: #ffffff;
+  --foreground: #182238;
+  --card: #ffffff;
+  --card-foreground: #182238;
+  --popover: #ffffff;
+  --popover-foreground: #182238;
+  --primary: #304ccc;
+  --primary-foreground: #ffffff;
+  --secondary: #edf1fa;
+  --secondary-foreground: #425473;
+  --muted: #f6f8fc;
+  --muted-foreground: #58677d;
+  --accent: #e9edff;
+  --accent-foreground: #2944b5;
+  --destructive: #b8322a;
   --destructive-foreground: oklch(0.985 0 0);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
+  --border: #dfe5ef;
+  --input: #cbd4e4;
+  --ring: #304ccc;
   --radius: 0.625rem;
-  --chart-1: oklch(0.646 0.222 41.116);
-  --chart-2: oklch(0.6 0.118 184.704);
+  --chart-1: #087c62;
+  --chart-2: #304ccc;
   --chart-3: oklch(0.398 0.07 227.392);
   --chart-4: oklch(0.828 0.189 84.429);
   --chart-5: oklch(0.769 0.188 70.08);
 }
 
 .dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
+  --background: #121519;
+  --foreground: #e7eaf0;
+  --card: #1a1e25;
+  --card-foreground: #e7eaf0;
+  --popover: #1a1e25;
+  --popover-foreground: #e7eaf0;
+  --primary: #a7baff;
+  --primary-foreground: #101c40;
+  --secondary: #2a3039;
+  --secondary-foreground: #e3e7ef;
+  --muted: #22272f;
+  --muted-foreground: #b9c0cc;
+  --accent: #26304a;
+  --accent-foreground: #cdd9ff;
+  --destructive: #e0625a;
   --destructive-foreground: oklch(0.985 0 0);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
-  --chart-1: oklch(0.488 0.243 264.376);
-  --chart-2: oklch(0.696 0.17 162.48);
+  --border: #2c323c;
+  --input: #424a57;
+  --ring: #a7baff;
+  --chart-1: #48d9b2;
+  --chart-2: #a7baff;
   --chart-3: oklch(0.769 0.188 70.08);
   --chart-4: oklch(0.627 0.265 303.9);
   --chart-5: oklch(0.645 0.246 16.439);
 }
 
 @theme inline {
+  --font-sans: "Geist Variable", system-ui, sans-serif;
+  --font-mono: "Geist Mono Variable", monospace;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -130,4 +145,74 @@
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
+}
+
+@layer base {
+  :focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
+  summary { cursor: pointer; }
+  @media (pointer: coarse) {
+    input:not([type=checkbox]), select, textarea { font-size: 16px; }
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* Signed-out pages: the long address folds, then the short link lands. */
+  .fold-draw path { stroke-dasharray: 1; animation: fold-draw 900ms cubic-bezier(.65,0,.35,1) 150ms both; }
+  .fold-land { animation: fold-land 420ms cubic-bezier(.22,.8,.25,1) 900ms both; }
+  @keyframes fold-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+  @keyframes fold-land { from { opacity: 0; transform: translateY(10px); } }
+  .shortened { animation: shorten 400ms cubic-bezier(.22,.8,.25,1); }
+  @keyframes shorten {
+    from { background-color: var(--accent); }
+  }
+}
+
+@media (width < 48rem) {
+  .bottom-dialog {
+    top: auto;
+    bottom: 0;
+    left: 0;
+    width: 100%;
+    max-width: none;
+    translate: none;
+    border-radius: 20px 20px 0 0;
+    padding-bottom: max(1.5rem, env(safe-area-inset-bottom));
+    animation: none;
+  }
+
+}
+
+.dark { color-scheme: dark; }
+.tag-picker:popover-open {
+  display: grid;
+  gap: 12px;
+  margin: auto;
+}
+@supports (position-area: bottom) {
+  [popovertarget="tag-picker"] { anchor-name: --tags; }
+  .tag-picker:popover-open {
+    position-anchor: --tags;
+    position-area: bottom span-left;
+    position-try-fallbacks: flip-block;
+    margin: 8px 0 8px auto;
+  }
+}
+
+.link-checkbox:checked::after {
+  content: "";
+  display: block;
+  width: 5px;
+  height: 9px;
+  margin: 1px auto;
+  transform: rotate(45deg);
+  border: solid var(--primary-foreground);
+  border-width: 0 2px 2px 0;
+}
+@media (forced-colors: active) {
+  .link-checkbox { appearance: auto; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .shortened > span:first-child svg path { animation: trace 420ms ease-out; }
+  @keyframes trace { from { stroke-dasharray: 0 90; } to { stroke-dasharray: 90 90; } }
 }

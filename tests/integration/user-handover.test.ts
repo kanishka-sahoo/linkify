@@ -34,6 +34,25 @@ describe('user handover', { skip }, () => {
     return { key, link: body }
   }
 
+  test('the users list counts each account\'s own links', async () => {
+    const member = await createUser()
+    await withLink(member, 'm-one')
+    await withLink(member, 'm-two')
+    await withLink(adminId, 'a-one')
+    const res = await callServerFn(app, 'listUsers', undefined, cookie, 'GET')
+    assert.equal(res.status, 200, res.body)
+    // Read id and linkCount straight from the serialized rows (TanStack's seroval plugins aren't loaded here).
+    type Node = { p?: { k: string[]; v: { s?: unknown }[] }; [key: string]: unknown }
+    const counts: Record<string, unknown> = {}
+    JSON.parse(res.body, (_key, value: Node) => {
+      const keys = value?.p?.k
+      if (keys?.includes('linkCount')) counts[String(value.p!.v[keys.indexOf('id')].s)] = value.p!.v[keys.indexOf('linkCount')].s
+      return value
+    })
+    assert.equal(counts[member], 2)
+    assert.equal(counts[adminId], 1)
+  })
+
   test("an admin can take over another admin's or user's links", async () => {
     const other = await otherAdmin()
     const member = await createUser()

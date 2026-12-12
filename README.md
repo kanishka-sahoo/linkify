@@ -20,12 +20,27 @@ A single-user / small-team link shortener with analytics, built on TanStack Star
 - **REST API** — expiring bearer keys with explicit read/write/stats scopes; keys are per-user and owner-scoped (admin keys see all); link creation is capped at 30/hour per user
 - **MCP server** — AI agents (Claude, ChatGPT, Claude Code, Cursor, …) can create, edit, pause, and delete links and read analytics over the Model Context Protocol. Connect with OAuth (sign in and approve, no key to copy) or with the same API keys and scopes as the REST API
 
+## Dashboard shortcuts
+
+Paste a destination into the URL field and press Enter to shorten it. Open **Options** for a custom code, campaign, availability, protection or tags. Click a title to rename it, or a click count to inspect traffic.
+
+| Shortcut | Action |
+| --- | --- |
+| Ctrl K or ⌘ K | Search links and commands |
+| / | Focus link search |
+| N | Open the new link editor |
+| Left and right arrows | Inspect daily values when the traffic chart has focus |
+
+Dashboard sparklines cover 30 UTC calendar days and scale to each link’s peak, with a minimum scale of ten clicks. The adjacent click counts are all-time totals. The analytics comparison uses the preceding window of the same length, including zero-traffic days.
+
+Destination icons use bundled Simple Icons and local initials. No destination URLs are sent to an icon service. The country map is adapted from [MapSVG](https://mapsvg.com/maps/world) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Run `node scripts/world-dots.mjs` to regenerate the dot grid from the pinned map package.
+
 ## Stack
 
 | Layer    | Choice |
 |----------|--------|
 | App      | TanStack Start (React 19, Vite) |
-| UI       | shadcn/ui + Tailwind CSS v4, recharts |
+| UI       | shadcn/ui + Tailwind CSS v4, interactive SVG charts |
 | Database | Neon Postgres + Drizzle ORM |
 | Auth     | better-auth (twoFactor + passkey plugins) |
 | Hosting  | Vercel |

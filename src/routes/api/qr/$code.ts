@@ -1,3 +1,4 @@
+import { qrColors } from '~/lib/qr-colors'
 import { createFileRoute } from '@tanstack/react-router'
 import QRCode from 'qrcode'
 import { and, eq } from 'drizzle-orm'
@@ -28,9 +29,12 @@ export const Route = createFileRoute('/api/qr/$code')({
           .where(owned ? and(eq(links.code, code), owned) : eq(links.code, code))
         if (!link) return new Response('Not found', { status: 404 })
         const base = process.env.APP_BASE_URL ?? 'http://localhost:3000'
+        const color = new URL(request.url).searchParams.get('color')
+        const dark = Object.entries(qrColors).find(([name]) => name === color)?.[1] ?? '#000000'
         const png = await QRCode.toBuffer(`${base}/${code}`, {
           width: 512,
-          margin: 2,
+          margin: 4,
+          color: { dark, light: '#ffffff' },
           errorCorrectionLevel: 'M',
         })
         return new Response(new Uint8Array(png), {

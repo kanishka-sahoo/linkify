@@ -64,8 +64,8 @@ export const listUsers = createServerFn({ method: 'GET' }).handler(async () => {
       twoFactorEnabled: user.twoFactorEnabled,
       deactivatedAt: user.deactivatedAt,
       createdAt: user.createdAt,
-      linkCount: sql<number>`(select count(*)::int from ${links} where ${links.userId} = ${user.id})`,
-      guestOwnerIds: sql<string[]>`array(select ${guestAccess.ownerId} from ${guestAccess} where ${guestAccess.guestId} = ${user.id})`,
+      linkCount: sql<number>`(select count(*)::int from ${links} where ${links.userId} = "user"."id")`,
+      guestOwnerIds: sql<string[]>`array(select ${guestAccess.ownerId} from ${guestAccess} where ${guestAccess.guestId} = "user"."id")`,
     })
     .from(user)
     .orderBy(asc(user.createdAt))

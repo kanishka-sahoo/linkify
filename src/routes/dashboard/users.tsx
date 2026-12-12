@@ -1,8 +1,8 @@
 import { createFileRoute, redirect, useRouter } from '@tanstack/react-router'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import {
-  ArrowRightLeft, Eye, MoreHorizontal, Plus, ShieldMinus, ShieldPlus, Trash2, UserCheck, UserX,
+  ArrowRightLeft, Check, Eye, MoreHorizontal, Plus, Search, ShieldAlert, ShieldMinus, ShieldPlus, Trash2, UserCheck, UserX,
 } from 'lucide-react'
 import { authClient } from '~/lib/auth-client'
 import {
@@ -11,6 +11,7 @@ import {
 } from '~/lib/users'
 import { Button } from '~/components/ui/button'
 import { Input } from '~/components/ui/input'
+import { PasswordInput } from '~/components/password-input'
 import { Label } from '~/components/ui/label'
 import { Checkbox } from '~/components/ui/checkbox'
 import {
@@ -19,7 +20,10 @@ import {
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '~/components/ui/table'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '~/components/ui/dialog'
 import { LocalTime } from '~/components/local-time'
-import { PageHeader, Stat, StatGrid } from '~/components/page-header'
+import { PageHeader } from '~/components/page-header'
+import { Segmented } from '~/components/ui/segmented'
+import { Select } from '~/components/ui/select'
+import { useConfirm } from '~/components/confirm-dialog'
 import { cn } from '~/lib/utils'
 
 export const Route = createFileRoute('/dashboard/users')({
@@ -35,6 +39,18 @@ export const Route = createFileRoute('/dashboard/users')({
 
 const plural = (count: number) => `${count} link${count === 1 ? '' : 's'}`
 
+const FILTERS = ['all', 'admin', 'user', 'guest', 'deactivated', 'no2fa'] as const
+type Filter = (typeof FILTERS)[number]
+const FILTER_LABELS: Record<Filter, string> = { all: 'All', admin: 'Admins', user: 'Members', guest: 'Guests', deactivated: 'Deactivated', no2fa: '2FA off' }
+const MATCH: Record<Filter, (u: { role: string; deactivatedAt: unknown; twoFactorEnabled?: boolean | null }) => boolean> = {
+  all: () => true,
+  admin: (u) => u.role === 'admin',
+  user: (u) => u.role === 'user',
+  guest: (u) => u.role === 'guest',
+  deactivated: (u) => Boolean(u.deactivatedAt),
+  no2fa: (u) => !u.twoFactorEnabled && !u.deactivatedAt && u.role !== 'guest',
+}
+
 type UserRow = Awaited<ReturnType<typeof listUsers>>[number]
 
 function UsersPage() {
@@ -49,7 +65,11 @@ function UsersPage() {
   const [loading, setLoading] = useState(false)
   const [guestOpen, setGuestOpen] = useState(false)
   const [accessFor, setAccessFor] = useState<UserRow | null>(null)
-  const owners = users.filter((u) => u.role !== 'guest')
+  // Deactivated accounts aren't offered; access a guest already has to one is kept as-is.
+  const owners = users.filter((u) => u.role !== 'guest' && !u.deactivatedAt)
+  const [ask, confirmDialog] = useConfirm()
+  const [filter, setFilter] = useState<Filter>('all')
+  const [query, setQuery] = useState('')
 
   useEffect(() => {
     authClient.getSession().then(({ data }) => setMyId(data?.user.id ?? null))
@@ -75,8 +95,13 @@ function UsersPage() {
   }
 
   async function remove(id: string, userEmail: string, linkCount: number) {
-    const links = linkCount === 0 ? '' : ` Their ${plural(linkCount)} and analytics move to you.`
-    if (!confirm(`Delete the account for ${userEmail}?${links} Their API keys are deleted and their sessions end immediately.`)) return
+    const links = linkCount === 0 ? '' : `Their ${plural(linkCount)} and analytics move to you. `
+    if (await ask({
+      title: `Delete ${userEmail}?`,
+      description: `${links}Their API keys are deleted and they’re signed out everywhere. This can’t be undone.`,
+      action: 'Delete account',
+      destructive: true,
+    }) === null) return
     try {
       const { transferred } = await deleteUser({ data: { id } })
       toast.success(transferred ? `Account deleted; ${plural(transferred)} moved to you` : 'Account deleted')
@@ -87,7 +112,11 @@ function UsersPage() {
   }
 
   async function takeOver(id: string, userEmail: string, linkCount: number) {
-    if (!confirm(`Take over ${userEmail}'s ${plural(linkCount)}? You become the owner; they lose access.`)) return
+    if (await ask({
+      title: `Take over ${plural(linkCount)}?`,
+      description: `You become the owner of ${userEmail}’s links and their analytics. They lose access to them.`,
+      action: 'Take over links',
+    }) === null) return
     try {
       const { count } = await takeOverLinks({ data: { id } })
       toast.success(`${plural(count)} moved to you`)
@@ -98,7 +127,12 @@ function UsersPage() {
   }
 
   async function deactivate(id: string, userEmail: string) {
-    if (!confirm(`Deactivate ${userEmail}? They're signed out and can't sign in or use API keys. Their links keep working until you take them over.`)) return
+    if (await ask({
+      title: `Deactivate ${userEmail}?`,
+      description: 'They’re signed out and can’t sign in or use API keys. Their links keep working until you take them over.',
+      action: 'Deactivate',
+      destructive: true,
+    }) === null) return
     try {
       await deactivateUser({ data: { id } })
       toast.success('Account deactivated')
@@ -120,8 +154,10 @@ function UsersPage() {
 
   async function toggleRole(id: string, userEmail: string, currentRole: string) {
     const next = currentRole === 'admin' ? 'user' : 'admin'
-    const verb = next === 'admin' ? 'grant admin access to' : 'revoke admin access from'
-    if (!confirm(`Really ${verb} ${userEmail}?`)) return
+    if (await ask(next === 'admin'
+      ? { title: `Make ${userEmail} an admin?`, description: 'Admins can add, change, and delete any account, and must use two-factor authentication.', action: 'Make admin' }
+      : { title: `Remove admin access from ${userEmail}?`, description: 'They keep their links and become a regular member.', action: 'Remove admin' }
+    ) === null) return
     try {
       await setUserRole({ data: { id, role: next } })
       toast.success(next === 'admin' ? 'Admin access granted' : 'Admin access revoked')
@@ -131,16 +167,16 @@ function UsersPage() {
     }
   }
 
-  const admins = users.filter((u) => u.role === 'admin' && !u.deactivatedAt).length
-  const guests = users.filter((u) => u.role === 'guest').length
-  const deactivated = users.filter((u) => u.deactivatedAt).length
-  const without2fa = users.filter((u) => !u.twoFactorEnabled && !u.deactivatedAt && u.role !== 'guest').length
+  const counts = useMemo(() => Object.fromEntries(FILTERS.map((f) => [f, users.filter(MATCH[f]).length])) as Record<Filter, number>, [users])
+  const visible = users.filter((u) => {
+    const q = query.trim().toLowerCase()
+    return MATCH[filter](u) && (!q || [u.name, u.email, u.username ?? ''].some((v) => v.toLowerCase().includes(q)))
+  })
 
   return (
     <div className="grid grid-cols-1 gap-6">
       <PageHeader
         title="Users"
-        description="Invite members, share read-only guest access, and hand over links when someone leaves."
         actions={
           <>
             <Button variant="outline" className="flex-1 bg-background sm:flex-none" onClick={() => setGuestOpen(true)}>
@@ -153,29 +189,89 @@ function UsersPage() {
         }
       />
 
-      <StatGrid label="Summary" className="sm:grid-cols-4">
-        <Stat label="Accounts" value={users.length} hint={deactivated ? `${deactivated} deactivated` : 'All active'} />
-        <Stat label="Admins" value={admins} hint="Can manage users" />
-        <Stat label="Guests" value={guests} hint="Read-only access" />
-        <Stat label="Without 2FA" value={without2fa} hint="Members and admins" />
-      </StatGrid>
+      {counts.no2fa > 0 && (
+        <button
+          type="button"
+          onClick={() => setFilter(filter === 'no2fa' ? 'all' : 'no2fa')}
+          aria-pressed={filter === 'no2fa'}
+          className="flex cursor-pointer flex-wrap items-center gap-x-3 gap-y-2 rounded-xl bg-amber-500/10 px-4 py-3 text-left text-sm text-amber-950 transition-colors hover:bg-amber-500/15 dark:text-amber-100"
+        >
+          <ShieldAlert aria-hidden className="size-4 shrink-0" />
+          <span className="min-w-0 flex-1 basis-56">
+            <span className="font-medium">
+              {counts.no2fa === 1
+                ? `${users.find(MATCH.no2fa)?.name} has two-factor authentication turned off.`
+                : `${counts.no2fa} active accounts have two-factor authentication turned off.`}
+            </span>
+          </span>
+          <span className="shrink-0 font-medium underline underline-offset-4 max-sm:basis-full max-sm:pl-7">{filter === 'no2fa' ? 'Show all accounts' : counts.no2fa === 1 ? 'Show account' : `Show ${counts.no2fa} accounts`}</span>
+        </button>
+      )}
 
-      <div className="overflow-hidden rounded-xl border bg-card shadow-sm">
+      <div className="flex flex-wrap gap-2 lg:flex-nowrap lg:items-center lg:justify-between lg:gap-3">
+        <div className="relative min-w-0 basis-full lg:max-w-sm lg:flex-1 lg:basis-auto lg:mr-auto">
+          <Search aria-hidden className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Input type="search" aria-label="Search accounts" placeholder="Search users" className="bg-card pl-9" value={query} onChange={(e) => setQuery(e.target.value)} />
+        </div>
+        <Select
+          aria-label="Filter accounts"
+          className="sm:hidden [&_select]:bg-card"
+          value={filter}
+          onChange={(e) => setFilter(e.target.value as Filter)}
+        >
+          <optgroup label="Role">
+            {(['all', 'admin', 'user', 'guest'] as const).filter((f) => f === 'all' || counts[f] > 0).map((f) => <option key={f} value={f}>{FILTER_LABELS[f]} {counts[f]}</option>)}
+          </optgroup>
+          <optgroup label="Status">
+            {(['no2fa'] as const).filter((f) => counts[f] > 0).map((f) => <option key={f} value={f}>{FILTER_LABELS[f]} {counts[f]}</option>)}
+          </optgroup>
+        </Select>
+        <div className="flex items-center gap-2 self-start">
+        <Segmented
+          label="Filter by role"
+          value={filter === 'no2fa' || filter === 'deactivated' ? 'all' : filter}
+          onChange={setFilter}
+          className="max-sm:hidden md:max-lg:[&>button]:px-2"
+          options={(['all', 'admin', 'user', 'guest'] as const)
+            .filter((f) => f === 'all' || counts[f] > 0)
+            .map((f) => ({ value: f, label: <>{FILTER_LABELS[f]} <span className="tabular-nums text-muted-foreground">{counts[f]}</span></> }))}
+        />
+        {counts.deactivated > 0 && (
+          <Button
+            variant="outline"
+            aria-pressed={filter === 'deactivated'}
+            onClick={() => setFilter(filter === 'deactivated' ? 'all' : 'deactivated')}
+            className="h-9 bg-card aria-pressed:border-primary/40 aria-pressed:bg-accent aria-pressed:text-primary md:max-lg:px-2.5"
+          >
+            {filter === 'deactivated' ? <Check /> : null}Only deactivated <span className="tabular-nums text-muted-foreground">{counts.deactivated}</span>
+          </Button>
+        )}
+        </div>
+      </div>
+
+      <div className="overflow-hidden rounded-xl border bg-card">
         <Table>
-          <TableHeader className="bg-muted/40">
+          <TableHeader className="bg-muted/40 max-sm:hidden">
             <TableRow className="hover:bg-transparent">
               <TableHead className="pl-4">User</TableHead>
-              <TableHead>Role</TableHead>
-              <TableHead className="hidden sm:table-cell">2FA</TableHead>
-              <TableHead className="hidden text-right md:table-cell">Links</TableHead>
+              <TableHead className="hidden sm:table-cell">Role</TableHead>
+              <TableHead className="hidden whitespace-nowrap sm:table-cell">2FA</TableHead>
+              <TableHead className="hidden md:table-cell">Links</TableHead>
               <TableHead className="hidden lg:table-cell">Joined</TableHead>
               <TableHead className="w-12 pr-4"><span className="sr-only">Actions</span></TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
-            {users.map((u) => (
-              <TableRow key={u.id} className={cn(u.deactivatedAt && 'text-muted-foreground')}>
-                <TableCell className="w-full max-w-0 pl-4">
+            {visible.length === 0 && (
+              <TableRow className="hover:bg-transparent">
+                <TableCell colSpan={6} className="py-10 text-center text-muted-foreground">
+                  No accounts match. <button type="button" className="cursor-pointer font-medium text-primary underline-offset-4 hover:underline" onClick={() => { setQuery(''); setFilter('all') }}>Clear filters</button>
+                </TableCell>
+              </TableRow>
+            )}
+            {visible.map((u) => (
+              <TableRow key={u.id} className={cn(u.deactivatedAt && 'bg-muted/60 text-muted-foreground dark:bg-muted/40')}>
+                <TableCell className="w-full max-w-0 pl-4 md:w-[42%]">
                   <div className="flex min-w-0 items-center gap-3">
                     <span
                       aria-hidden
@@ -189,24 +285,31 @@ function UsersPage() {
                     <div className="grid min-w-0">
                       <div className="flex min-w-0 items-center gap-1.5">
                         <span className="truncate font-medium">{u.name}</span>
+                        {u.deactivatedAt && <span className="shrink-0 max-sm:mb-1"><Pill tone="off">Deactivated</Pill></span>}
                         {u.id === myId && <span className="shrink-0 rounded-md bg-secondary px-1.5 py-0.5 text-[11px] font-medium">You</span>}
                       </div>
-                      <span className="truncate text-xs text-muted-foreground">
-                        {u.email}{u.username && ` · @${u.username}`}
+                      <span className="truncate text-sm text-muted-foreground">
+                        {u.email}{u.username && `, @${u.username}`}
+                      </span>
+                      <span className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs sm:hidden">
+                        <RolePill user={u} users={users} />
+                        {u.role !== 'guest' && !u.deactivatedAt && (u.twoFactorEnabled
+                          ? <Pill dot tone="on">2FA on</Pill>
+                          : <Pill dot tone="warn">2FA off</Pill>)}
+                        {u.role !== 'guest' && <span className="text-[13px] text-foreground/75">{plural(u.linkCount)}</span>}
                       </span>
                     </div>
                   </div>
                 </TableCell>
-                <TableCell>
+                <TableCell className="hidden sm:table-cell">
                   <div className="grid justify-items-start gap-1">
                     <RolePill user={u} users={users} />
-                    {u.deactivatedAt && <span className="text-xs text-muted-foreground">Deactivated</span>}
                   </div>
                 </TableCell>
                 <TableCell className="hidden sm:table-cell">
-                  {u.role === 'guest' ? <span className="text-xs text-muted-foreground">—</span> : <Pill on={Boolean(u.twoFactorEnabled)}>{u.twoFactorEnabled ? 'On' : 'Off'}</Pill>}
+                  {u.role === 'guest' || u.deactivatedAt ? <span className="text-muted-foreground">—</span> : <Pill dot tone={u.twoFactorEnabled ? 'on' : 'warn'}>{u.twoFactorEnabled ? 'On' : 'Off'}</Pill>}
                 </TableCell>
-                <TableCell className="hidden text-right tabular-nums md:table-cell">{u.linkCount.toLocaleString('en-US')}</TableCell>
+                <TableCell className="hidden tabular-nums md:table-cell">{u.role === 'guest' ? <span className="text-muted-foreground">—</span> : u.linkCount.toLocaleString('en-US')}</TableCell>
                 <TableCell className="hidden whitespace-nowrap text-muted-foreground lg:table-cell">
                   <LocalTime value={u.createdAt} dateOnly />
                 </TableCell>
@@ -214,7 +317,7 @@ function UsersPage() {
                   {u.id !== myId && (
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
-                        <Button variant="ghost" size="icon" className="size-8 text-muted-foreground" aria-label={`Actions for ${u.email}`}>
+                        <Button variant="outline" size="icon" className="size-11 bg-card text-foreground/80 sm:size-9" aria-label={`Actions for ${u.email}`}>
                           <MoreHorizontal />
                         </Button>
                       </DropdownMenuTrigger>
@@ -254,9 +357,7 @@ function UsersPage() {
           </TableBody>
         </Table>
       </div>
-      <p className="text-xs text-muted-foreground">
-        New members should turn on 2FA at first sign-in; admins must. Deactivate admins who leave. Deleting a user moves their links to you.
-      </p>
+      {confirmDialog}
 
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent>
@@ -280,8 +381,8 @@ function UsersPage() {
             </div>
             <div className="grid gap-2">
               <Label htmlFor="member-password">Temporary password</Label>
-              <Input
-                id="member-password" type="password" minLength={12} maxLength={128}
+              <PasswordInput
+                id="member-password" minLength={12} maxLength={128}
                 value={password} onChange={(e) => setPassword(e.target.value)} required
               />
               <p className="text-xs text-muted-foreground">At least 12 characters. They’re asked to change it at first sign-in.</p>
@@ -312,32 +413,40 @@ function UsersPage() {
 }
 
 const PILL_TONES = {
-  admin: 'bg-violet-500/10 text-violet-700 ring-violet-600/20 dark:text-violet-300 dark:ring-violet-400/20',
-  on: 'bg-emerald-500/10 text-emerald-700 ring-emerald-600/20 dark:text-emerald-400 dark:ring-emerald-400/20',
+  admin: 'bg-accent text-accent-foreground ring-primary/20',
+  on: 'bg-transparent px-0 text-emerald-700 ring-0 dark:text-emerald-300',
   neutral: 'bg-muted text-muted-foreground ring-border',
+  off: 'bg-foreground/10 font-semibold text-foreground/80 ring-foreground/20',
+  warn: 'bg-amber-500/10 text-amber-800 ring-amber-600/25 dark:text-amber-200 dark:ring-amber-300/25',
 }
 
-function Pill({ on, tone, title, children }: { on?: boolean; tone?: keyof typeof PILL_TONES; title?: string; children: React.ReactNode }) {
+function Pill({ on, dot, tone, title, children }: { on?: boolean; dot?: boolean; tone?: keyof typeof PILL_TONES; title?: string; children: React.ReactNode }) {
   return (
     <span
       title={title}
       className={cn(
-        'inline-flex items-center whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset',
+        'inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset',
         PILL_TONES[tone ?? (on ? 'on' : 'neutral')],
       )}
     >
+      {dot && <span aria-hidden className="size-1.5 rounded-full bg-current opacity-80" />}
       {children}
     </span>
   )
 }
 
 function RolePill({ user: u, users }: { user: UserRow; users: UserRow[] }) {
-  if (u.role === 'admin') return <Pill tone="admin">Admin</Pill>
+  if (u.role === 'admin') return <span className="font-medium text-foreground">Admin</span>
   if (u.role === 'guest') {
     const n = u.guestOwnerIds.length
-    return <Pill title={guestAccessLabel(u, users)}>Guest · {n} account{n === 1 ? '' : 's'}</Pill>
+    return (
+      <span className="inline-grid justify-items-start gap-0.5" title={guestAccessLabel(u, users)}>
+        <span className="font-medium text-foreground">Guest</span>
+        <span className="whitespace-nowrap text-[13px] text-foreground/75">Sees {n} account{n === 1 ? '' : 's'}</span>
+      </span>
+    )
   }
-  return <Pill>Member</Pill>
+  return <span className="text-foreground/80">Member</span>
 }
 
 function UsernameField({ id, value, onChange }: { id: string; value: string; onChange: (value: string) => void }) {
@@ -371,6 +480,7 @@ function GuestDialog({ open, onOpenChange, owners, guest, onSaved }: {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [ownerIds, setOwnerIds] = useState<Set<string>>(new Set())
+  const [find, setFind] = useState('')
   const [loading, setLoading] = useState(false)
 
   useEffect(() => {
@@ -415,8 +525,7 @@ function GuestDialog({ open, onOpenChange, owners, guest, onSaved }: {
         <DialogHeader>
           <DialogTitle>{guest ? `Access for ${guest.email}` : 'Add a guest'}</DialogTitle>
           <DialogDescription>
-            Guests can view the links and analytics of the accounts you choose, without visitor IPs or user agents.
-            They can't change anything, including their own password, so the credentials are safe to share for a demo.
+            Guests see the links and click charts of the accounts you pick, but never visitor IPs or devices. They can’t change anything.
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="grid gap-4">
@@ -435,29 +544,37 @@ function GuestDialog({ open, onOpenChange, owners, guest, onSaved }: {
               </div>
               <div className="grid gap-2">
                 <Label htmlFor="guest-password">Password</Label>
-                <Input
-                  id="guest-password" type="password" minLength={12} maxLength={128} autoComplete="new-password"
+                <PasswordInput
+                  id="guest-password" minLength={12} maxLength={128} autoComplete="new-password"
                   value={password} onChange={(e) => setPassword(e.target.value)} required
                 />
+                <p className="text-xs text-muted-foreground">At least 12 characters.</p>
+                <p className="text-sm text-amber-800 dark:text-amber-200">Guests can’t change this password. Share it privately.</p>
               </div>
             </>
           )}
           <div className="grid gap-2">
-            <Label>Accounts this guest can view</Label>
-            <div className="max-h-56 divide-y overflow-y-auto rounded-lg border">
-              {owners.map((owner) => (
-                <label key={owner.id} className="flex cursor-pointer items-center gap-3 px-3 py-2.5 text-sm transition-colors hover:bg-muted/40">
+            <div className="flex items-baseline justify-between gap-3">
+              <Label>Accounts this guest can view</Label>
+              <span className="text-[13px] text-muted-foreground tabular-nums">{ownerIds.size} of {owners.length} selected</span>
+            </div>
+            {owners.length > 5 && (
+              <Input type="search" aria-label="Search accounts" placeholder="Search accounts" value={find} onChange={(e) => setFind(e.target.value)} />
+            )}
+            <div className={cn('max-h-[17.75rem] divide-y overflow-y-auto rounded-lg border [scrollbar-gutter:stable]', owners.length > 5 && 'pb-6 [mask-image:linear-gradient(to_bottom,black_calc(100%-2.5rem),transparent)]')}>
+              {owners.filter((o) => !find.trim() || `${o.name} ${o.email}`.toLowerCase().includes(find.trim().toLowerCase())).sort((a, b) => Number(Boolean(a.deactivatedAt)) - Number(Boolean(b.deactivatedAt))).map((owner) => (
+                <label key={owner.id} className={cn('flex h-14 cursor-pointer items-center gap-3 px-3 text-sm transition-colors hover:bg-muted/40', owner.deactivatedAt && 'opacity-60')}>
                   <Checkbox checked={ownerIds.has(owner.id)} onChange={() => toggle(owner.id)} />
                   <span className="grid min-w-0 flex-1">
                     <span className="truncate font-medium">{owner.name}</span>
-                    <span className="truncate text-xs text-muted-foreground">{owner.email}</span>
+                    <span className="truncate text-sm text-muted-foreground">{owner.email}</span>
                   </span>
                   <span className="shrink-0 text-xs text-muted-foreground">{plural(owner.linkCount)}</span>
                 </label>
               ))}
             </div>
           </div>
-          <DialogFooter>
+          <DialogFooter className="sticky -bottom-6 -mx-6 -mb-6 border-t bg-background px-6 py-4">
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
             <Button type="submit" disabled={loading}>
               {loading ? 'Saving…' : guest ? 'Save access' : 'Create guest'}

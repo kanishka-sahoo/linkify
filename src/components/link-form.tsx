@@ -1,7 +1,8 @@
+import { CopyLink, ShareLink, useShortBase } from './link-tools'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { BarChart3, ChevronRight, Copy, QrCode, Trash2 } from 'lucide-react'
+import { BarChart3, ChevronRight, QrCode, Trash2 } from 'lucide-react'
 import { createLink, updateLink, type LinkInput, type LinkStatus } from '~/lib/links'
 import type { SafeLink as LinkRow } from '~/lib/links'
 import { applyCampaignParams, EMPTY_CAMPAIGN, readCampaignParams, UTM_FIELDS, type CampaignParams } from '~/lib/campaign'
@@ -26,6 +27,7 @@ interface Props {
   link?: LinkRow | null
   /** Populate from this link but create a new record. */
   duplicate?: boolean
+  initialUrl?: string
   owner?: LinkOwner
   onSaved: (link: LinkRow) => void
   onShowQr?: (link: LinkRow) => void
@@ -46,10 +48,20 @@ const UTM_LABELS: Record<keyof CampaignParams, string> = {
 
 interface CampaignPreset { name: string; values: CampaignParams }
 
-function FormSection({ title, children }: { title: string; children: ReactNode }) {
+function FormSection({ title, children, hint }: { title: string; children: ReactNode; hint?: string }) {
+  if (hint) return (
+    <details className="group border-t pt-4">
+      <summary className="flex items-center justify-between gap-2 text-sm font-semibold">
+        {title}
+        <span className="ml-auto truncate text-xs font-normal text-muted-foreground">{hint}</span>
+        <ChevronRight className="size-4 shrink-0 group-open:rotate-90" />
+      </summary>
+      <div className="mt-4 grid gap-4">{children}</div>
+    </details>
+  )
   return (
-    <section className="grid gap-4">
-      <h3 className="text-xs font-medium uppercase tracking-wider text-muted-foreground">{title}</h3>
+    <section className="grid grid-cols-1 gap-4">
+      {title === 'Details' && <h3 className="sr-only">{title}</h3>}
       {children}
     </section>
   )
@@ -96,7 +108,8 @@ const optional = <span className="font-normal text-muted-foreground">(optional)<
  * One pane to view and change a link, or to create one. Read-only viewers get
  * `LinkDetailsSheet` instead.
  */
-export function LinkEditorSheet({ open, onOpenChange, link, duplicate = false, owner, onSaved, onShowQr, onDelete }: Props) {
+export function LinkEditorSheet({ open, onOpenChange, link, duplicate = false, initialUrl = '', owner, onSaved, onShowQr, onDelete }: Props) {
+  const host = useShortBase().replace(/^https?:\/\//, '')
   const editing = Boolean(link) && !duplicate
   const [url, setUrl] = useState('')
   const [code, setCode] = useState('')
@@ -121,7 +134,7 @@ export function LinkEditorSheet({ open, onOpenChange, link, duplicate = false, o
 
   useEffect(() => {
     if (open) {
-      setUrl(link?.url ?? '')
+      setUrl(link?.url ?? initialUrl)
       setCode(duplicate ? '' : link?.code ?? '')
       setTitle(link?.title ?? '')
       setTags((link?.tags ?? []).join(', '))
@@ -133,7 +146,7 @@ export function LinkEditorSheet({ open, onOpenChange, link, duplicate = false, o
       setPrivacyEnabled(link?.privacyEnabled ?? false)
       setPassword('')
       setRemovePassword(false)
-      setCampaign(readCampaignParams(link?.url ?? ''))
+      setCampaign(readCampaignParams(link?.url ?? initialUrl))
       try {
         const stored = JSON.parse(localStorage.getItem('linkify-campaign-presets') ?? '[]') as unknown
         setPresets(Array.isArray(stored) ? stored.filter((item): item is CampaignPreset => {
@@ -146,7 +159,7 @@ export function LinkEditorSheet({ open, onOpenChange, link, duplicate = false, o
         setPresets([])
       }
     }
-  }, [open, link, duplicate])
+  }, [open, link, duplicate, initialUrl])
 
   function savePreset() {
     const name = prompt('Preset name')?.trim()
@@ -188,7 +201,7 @@ export function LinkEditorSheet({ open, onOpenChange, link, duplicate = false, o
         toast.success('Link updated')
       } else {
         saved = await createLink({ data: payload })
-        toast.success('Link created', { description: `${window.location.host}/${saved.code}` })
+        toast.success('Link created', { description: `${host}/${saved.code}` })
       }
       onOpenChange(false)
       onSaved(saved)
@@ -214,15 +227,7 @@ export function LinkEditorSheet({ open, onOpenChange, link, duplicate = false, o
                 </div>
                 <SheetDescription>{LINK_STATES[state].summary}</SheetDescription>
                 <div className="mt-2 flex flex-wrap gap-2">
-                  <Button
-                    type="button" variant="outline" size="sm"
-                    onClick={async () => {
-                      await navigator.clipboard.writeText(`${window.location.origin}/${link.code}`)
-                      toast.success('Short link copied')
-                    }}
-                  >
-                    <Copy /> Copy link
-                  </Button>
+                  <CopyLink code={link.code} /><ShareLink code={link.code} />
                   {onShowQr && (
                     <Button type="button" variant="outline" size="sm" onClick={() => onShowQr(link)}>
                       <QrCode /> QR code
@@ -247,7 +252,7 @@ export function LinkEditorSheet({ open, onOpenChange, link, duplicate = false, o
             )}
           </SheetHeader>
 
-          <SheetBody className="grid content-start gap-8">
+          <SheetBody className="grid grid-cols-1 content-start gap-5">
             <FormSection title="Destination">
               <Field id="url" label="Destination URL">
                 <Input
@@ -307,7 +312,7 @@ export function LinkEditorSheet({ open, onOpenChange, link, duplicate = false, o
                 <Field id="code" label="Short link" hint={editing ? 'Changing it breaks the old short link.' : 'Leave blank for a random code.'}>
                   <div className="flex h-9 items-center rounded-md border border-input bg-background shadow-xs focus-within:ring-1 focus-within:ring-ring">
                     <span className="max-w-32 shrink-0 truncate border-r bg-muted/40 px-2.5 text-sm leading-[2.125rem] text-muted-foreground">
-                      {typeof window === 'undefined' ? '' : window.location.host}/
+                      {host}/
                     </span>
                     <input
                       id="code"
@@ -327,11 +332,11 @@ export function LinkEditorSheet({ open, onOpenChange, link, duplicate = false, o
               </div>
             </FormSection>
 
-            <FormSection title="Availability">
+            <FormSection title="Availability" hint={status === 'paused' ? 'Paused' : startsAt || expiresAt || maxClicks || expiredRedirectUrl ? 'Custom schedule or limits' : 'Always active'}>
               <Field label="Status" hint={status === 'paused' ? 'Paused links don’t redirect until you turn them back on.' : 'Redirects whenever it’s inside its schedule and click limit.'}>
                 <Segmented
                   label="Status"
-                  className="w-full sm:w-64"
+                  className="w-full"
                   value={status}
                   onChange={setStatus}
                   options={[{ value: 'active', label: 'Active' }, { value: 'paused', label: 'Paused' }]}
@@ -365,7 +370,7 @@ export function LinkEditorSheet({ open, onOpenChange, link, duplicate = false, o
               </div>
             </FormSection>
 
-            <FormSection title="Protection">
+            <FormSection title="Protection" hint={password || (link?.passwordProtected && !removePassword && editing) ? 'Password set' : privacyEnabled ? 'Privacy mode' : 'Password and privacy'}>
               <Field
                 id="link-password"
                 label={editing && link?.passwordProtected ? 'Password' : <>Password {optional}</>}

@@ -40,11 +40,17 @@ function AuthorizePage() {
       {view.kind === 'consent' ? <Consent view={view} />
         : view.kind === 'redirect' ? <Redirecting url={view.url} />
           : (
-            <AuthCard title="Can't connect this app" description={view.message}>
-              <div className="flex gap-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-900 dark:text-amber-200">
+            <AuthCard boxed title="Can't connect this app" description={view.message}>
+              <div className="flex gap-3 rounded-xl bg-amber-500/10 p-4 text-sm text-amber-900 dark:text-amber-200">
                 <AlertTriangle className="mt-0.5 size-4 shrink-0" />
-                <p>Close this window and try again from the app. If it keeps happening, remove the connector and add it again.</p>
+                <div className="grid gap-1">
+                  <p className="font-medium">To fix it</p>
+                  <p>In the app, remove the Linkify connector, add it again with the same address, then sign in when asked.</p>
+                </div>
               </div>
+              <p className="mt-6 text-sm text-muted-foreground">
+                You can close this tab, or <a href="/dashboard" className="font-medium text-primary underline-offset-4 hover:underline">go to your links</a>.
+              </p>
             </AuthCard>
           )}
     </AuthShell>
@@ -54,14 +60,14 @@ function AuthorizePage() {
 function Redirecting({ url }: { url: string }) {
   useEffect(() => leave(url), [url])
   return (
-    <AuthCard title="Returning to the app…" description="The app's request couldn't be completed.">
+    <AuthCard boxed title="Returning to the app…" description="The app's request couldn't be completed.">
       <Button variant="outline" className="w-full" onClick={() => leave(url)}>Continue</Button>
     </AuthCard>
   )
 }
 
 function Consent({ view }: { view: Extract<AuthorizationView, { kind: 'consent' }> }) {
-  const [scopes, setScopes] = useState<Set<ApiScope>>(new Set(view.scopes))
+  const [scopes, setScopes] = useState<Set<ApiScope>>(new Set(view.scopes.filter((s) => !s.endsWith(':write'))))
   const [busy, setBusy] = useState(false)
 
   async function approve(e: React.FormEvent) {
@@ -83,16 +89,17 @@ function Consent({ view }: { view: Extract<AuthorizationView, { kind: 'consent' 
 
   return (
     <AuthCard
+      boxed
       title={<>Connect <span className="break-words">{view.clientName}</span></>}
-      description={<>This app wants to use Linkify as <span className="font-medium text-foreground">{view.account}</span>.</>}
-      footer="You can disconnect it at any time in Settings → Connected apps."
+      description={<>{view.clientName} is requesting access to your Linkify account, <span className="font-medium text-foreground">{view.account}</span>.</>}
+      footer="You can disconnect it any time from Settings, under Connected apps."
     >
       <form onSubmit={approve} className="grid gap-5">
         <fieldset className="grid gap-2">
-          <legend className="mb-2 text-sm font-medium">It will be able to</legend>
-          <div className="grid gap-2.5 rounded-lg border p-3">
+          <legend className="mb-2 text-sm text-muted-foreground">Choose what {view.clientName} can access.</legend>
+          <div className="grid divide-y rounded-xl border">
             {view.scopes.map((scope) => (
-              <label key={scope} className="flex items-start gap-2.5 text-sm">
+              <label key={scope} className="flex cursor-pointer items-start gap-3 px-4 py-3 text-sm">
                 <Checkbox
                   className="mt-0.5"
                   checked={scopes.has(scope)}
@@ -102,24 +109,24 @@ function Consent({ view }: { view: Extract<AuthorizationView, { kind: 'consent' 
                     setScopes(next)
                   }}
                 />
-                <span className="grid gap-0.5">
-                  {API_SCOPE_DESCRIPTIONS[scope]}
-                  <code className="font-mono text-xs text-muted-foreground">{scope}</code>
+<span className="grid gap-0.5">
+                  <span className="font-medium">{API_SCOPE_DESCRIPTIONS[scope]}</span>
+                  {scope.endsWith(':write') && <span className="text-sm text-amber-800 dark:text-amber-200">Allows permanent deletion of your links.</span>}
                 </span>
               </label>
             ))}
           </div>
         </fieldset>
-        <p className="flex items-start gap-2 text-xs text-muted-foreground">
-          <ArrowUpRight className="mt-px size-3.5 shrink-0" />
+        <p className="flex items-start gap-2 rounded-xl bg-muted p-3 text-sm text-muted-foreground">
+          <ArrowUpRight className="mt-0.5 size-4 shrink-0" />
           <span>
-            Approving sends you to <span className="font-mono font-medium text-foreground">{view.redirectHost}</span>.
-            Only connect apps you trust.
+            After you choose, you return to <span className="font-mono font-semibold text-foreground">{view.redirectHost}</span>
+            <br />Only allow apps you trust.
           </span>
         </p>
         <div className="grid grid-cols-2 gap-3">
-          <Button type="button" variant="outline" className="h-10" onClick={deny} disabled={busy}>Deny</Button>
-          <Button type="submit" className="h-10" disabled={busy || scopes.size === 0}>Allow</Button>
+          <Button type="button" variant="outline" className="h-11" onClick={deny} disabled={busy}>Deny</Button>
+          <Button type="submit" className="h-11" disabled={busy || scopes.size === 0}>Allow access</Button>
         </div>
       </form>
     </AuthCard>

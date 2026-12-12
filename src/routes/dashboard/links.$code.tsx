@@ -1,7 +1,22 @@
-import { Link, createFileRoute, useNavigate, useRouteContext, useRouter } from '@tanstack/react-router'
-import { useEffect, useState } from 'react'
-import { ArrowLeft, Bot, Copy, Download, ExternalLink, EyeOff, Lock, Pencil, QrCode, User } from 'lucide-react'
-import { Area, AreaChart, CartesianGrid, XAxis, YAxis } from 'recharts'
+import { DeleteLinksDialog } from '~/components/delete-links-dialog'
+import { lazy, Suspense } from 'react'
+import { CopyLink, ShareLink, SiteIcon } from '~/components/link-tools'
+import { DashboardSkeleton } from '~/components/route-status'
+import { ClientOnly, Link, createFileRoute, useNavigate, useRouteContext, useRouter } from '@tanstack/react-router'
+import { useEffect, useRef, useState } from 'react'
+import {
+  ArrowLeft,
+  Bot,
+  ChevronRight,
+  Download,
+  ExternalLink,
+  EyeOff,
+  Lock,
+  MousePointer2,
+  Pencil,
+  QrCode,
+  User,
+} from 'lucide-react'
 import { toast } from 'sonner'
 import { deleteLink, getClickLog, getLinkStats } from '~/lib/links'
 import { CLICK_OUTCOMES, type ClickOutcome, type NamedCount } from '~/lib/click-stats'
@@ -12,17 +27,18 @@ import { Badge } from '~/components/ui/badge'
 import { Button } from '~/components/ui/button'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '~/components/ui/table'
 import { NotFound, RouteError } from '~/components/route-status'
-import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from '~/components/ui/chart'
+import { TrafficChart } from '~/components/ui/chart'
 import { LocalTime } from '~/components/local-time'
 import { Select } from '~/components/ui/select'
 import { Segmented } from '~/components/ui/segmented'
 import { LinkSettings } from '~/components/link-details'
 import { LinkEditorSheet } from '~/components/link-form'
 import { LinkQrDialog } from '~/components/link-qr-dialog'
-import { Panel, Stat, StatGrid } from '~/components/page-header'
+import { Panel } from '~/components/page-header'
 import { StatusBadge, displayUrl, linkState } from '~/components/link-status'
 import { cn } from '~/lib/utils'
 
+const TrafficMap = lazy(() => import('~/components/traffic-map').then((module) => ({ default: module.TrafficMap })))
 const RANGES = [
   { label: '7d', days: 7 },
   { label: '30d', days: 30 },
@@ -31,15 +47,11 @@ const RANGES = [
 ]
 
 export const Route = createFileRoute('/dashboard/links/$code')({
-  loader: async ({ params }) => {
-    const [stats, log] = await Promise.all([
-      getLinkStats({ data: { code: params.code, days: 30 } }),
-      getClickLog({ data: { code: params.code } }),
-    ])
-    return { stats, log }
-  },
+  loader: async ({ params }) => ({ stats: await getLinkStats({ data: { code: params.code, days: 30 } }) }),
+  pendingComponent: DashboardSkeleton,
+  pendingMs: 200,
   component: AnalyticsPage,
-  notFoundComponent: () => <NotFound text="This link doesn't exist, or you don't have access to it." />,
+  notFoundComponent: () => <NotFound title="Link not found" text="It doesn’t exist, or it belongs to someone whose links you can’t see." />,
   errorComponent: RouteError,
 })
 
@@ -50,11 +62,6 @@ const OUTCOME_LABELS: Record<ClickOutcome, string> = {
   password_failed: 'Wrong password',
 }
 
-const seriesConfig = {
-  count: { label: 'Clicks', color: 'var(--chart-2)' },
-  unique: { label: 'Unique humans', color: 'var(--chart-1)' },
-} satisfies ChartConfig
-
 function AnalyticsPage() {
   const router = useRouter()
   const navigate = useNavigate()
@@ -62,6 +69,10 @@ function AnalyticsPage() {
   const readOnly = user.role === 'guest'
   const initial = Route.useLoaderData()
   const { code } = Route.useParams()
+  const [deleting, setDeleting] = useState(false)
+  const [tab, setTab] = useState('overview')
+  const [compare, setCompare] = useState(false)
+  const generation = useRef(0)
   const [days, setDays] = useState(30)
   const [data, setData] = useState(initial.stats)
   const [loading, setLoading] = useState(false)
@@ -70,6 +81,8 @@ function AnalyticsPage() {
 
   // A reload (after an edit, or a rename to a new code) starts again from the loader's 30-day window.
   useEffect(() => {
+    generation.current++
+    setLoading(false)
     setData(initial.stats)
     setDays(30)
   }, [initial.stats])
@@ -78,11 +91,23 @@ function AnalyticsPage() {
   const total = human + bots
   const state = linkState(link)
 
+  const previous = series.reduce((sum, p) => sum + p.previous, 0)
+  const delta = previous ? Math.round(((total - previous) / previous) * 100) : null
+
   async function changeRange(d: number) {
-    setDays(d)
+    const current = ++generation.current
     setLoading(true)
-    setData(await getLinkStats({ data: { code, days: d } }))
-    setLoading(false)
+    try {
+      const result = await getLinkStats({ data: { code, days: d } })
+      if (current === generation.current) {
+        setDays(d)
+        setData(result)
+      }
+    } catch {
+      if (current === generation.current) toast.error('Unable to load this range. Try again.')
+    } finally {
+      if (current === generation.current) setLoading(false)
+    }
   }
 
   function onSaved(saved: typeof link) {
@@ -91,7 +116,6 @@ function AnalyticsPage() {
   }
 
   async function onDelete() {
-    if (!confirm(`Delete /${link.code}? This also deletes its analytics.`)) return
     await deleteLink({ data: { id: link.id } })
     toast.success('Link deleted')
     navigate({ to: '/dashboard' })
@@ -101,7 +125,7 @@ function AnalyticsPage() {
     rows.map((r) => ({ label: label(r.name), count: r.count }))
 
   return (
-    <div className="grid grid-cols-1 gap-6">
+    <div className="grid grid-cols-1 gap-4">
       <Link
         to="/dashboard"
         className="inline-flex w-fit items-center gap-1.5 rounded-sm text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
@@ -113,135 +137,200 @@ function AnalyticsPage() {
         <div className="grid min-w-0 gap-2">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <h1 className="truncate font-mono text-2xl font-semibold tracking-tight">/{link.code}</h1>
-            <StatusBadge state={state} />
+            <StatusBadge state={state} plain />
             {link.passwordProtected && (
-              <Badge variant="outline" className="gap-1 rounded-full font-medium text-muted-foreground"><Lock className="size-3" /> Password</Badge>
+              <Badge variant="outline" className="gap-1 rounded-full font-medium text-muted-foreground">
+                <Lock className="size-3" /> Password
+              </Badge>
             )}
             {link.privacyEnabled && (
-              <Badge variant="outline" className="gap-1 rounded-full font-medium text-muted-foreground"><EyeOff className="size-3" /> Privacy mode</Badge>
+              <Badge variant="outline" className="gap-1 rounded-full font-medium text-muted-foreground">
+                <EyeOff className="size-3" /> Privacy mode
+              </Badge>
             )}
           </div>
           {link.title && <p className="text-sm font-medium">{link.title}</p>}
           <a
-            href={link.url} target="_blank" rel="noreferrer" title={link.url}
+            href={link.url}
+            target="_blank"
+            rel="noreferrer"
+            title={link.url}
             className="flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground hover:underline"
           >
-            <span aria-hidden className="shrink-0 text-muted-foreground/60">↳</span>
+            <span aria-hidden className="shrink-0 text-muted-foreground/60">
+              ↳
+            </span>
             <span className="truncate">{displayUrl(link.url)}</span>
             <ExternalLink className="size-3 shrink-0" />
           </a>
         </div>
-        <div className="flex shrink-0 flex-wrap gap-2">
-          <Button
-            variant="outline" className="bg-background"
-            onClick={async () => {
-              await navigator.clipboard.writeText(`${window.location.origin}/${link.code}`)
-              toast.success('Short link copied')
-            }}
-          >
-            <Copy /> Copy
-          </Button>
-          <Button variant="outline" className="bg-background" onClick={() => setQrFor(link.code)}>
-            <QrCode /> QR code
+        <div className="flex shrink-0 flex-wrap gap-2 max-sm:[&_button]:h-10 max-sm:[&_button]:min-w-0 max-sm:[&_button]:px-2">
+          <CopyLink primary code={link.code} />
+          <ShareLink code={link.code} />
+          <Button variant="outline" className="bg-card" aria-label="QR code" onClick={() => setQrFor(link.code)}>
+            <QrCode />
+            <span>
+              QR<span className="hidden sm:inline"> code</span>
+            </span>
           </Button>
           {!readOnly && (
-            <Button onClick={() => setEditorOpen(true)}>
-              <Pencil /> Edit link
+            <Button variant="outline" className="bg-card" onClick={() => setEditorOpen(true)}>
+              <Pencil />{' '}
+              <span>
+                Edit<span className="hidden sm:inline"> link</span>
+              </span>
             </Button>
           )}
         </div>
       </header>
 
-      <div className={cn('grid grid-cols-1 gap-6 transition-opacity', loading && 'opacity-60')}>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-lg font-semibold tracking-tight">Overview</h2>
+      <div className="flex flex-wrap items-end justify-between gap-3 sm:border-b">
+        <div
+          role="group"
+          aria-label="Analytics section"
+          className="flex w-full gap-5 max-sm:border-b sm:w-auto sm:flex-1 sm:gap-8"
+        >
+          {Object.entries({ overview: 'Overview', log: 'Click log', settings: 'Details' }).map(([key, title]) => (
+            <button
+              key={key}
+              aria-pressed={tab === key}
+              onClick={() => setTab(key)}
+              className="-mb-px flex-1 sm:flex-none cursor-pointer border-b-2 border-transparent py-2.5 text-sm font-medium whitespace-nowrap text-muted-foreground hover:text-foreground aria-pressed:border-primary aria-pressed:text-primary"
+            >
+              {title}
+            </button>
+          ))}
+        </div>
+        {tab === 'overview' && (
           <Segmented
             label="Date range"
+            className="max-sm:w-full sm:mb-1 sm:border-transparent sm:bg-transparent"
             value={days}
             onChange={changeRange}
             options={RANGES.map((r) => ({ value: r.days, label: r.label }))}
           />
-        </div>
-
-        <StatGrid label="Totals" className="sm:grid-cols-5">
-          <Stat className="col-span-2 sm:col-span-1" label="Total clicks" value={link.clickCount} hint="All time" />
-          <Stat label="Clicks" value={total} hint={`Last ${days} days`} />
-          <Stat label="Humans" value={human} hint={percentHint(human, total)} />
-          <Stat label="Unique humans" value={uniqueVisitors} hint={`Last ${days} days`} />
-          <Stat label="Bots" value={bots} hint={percentHint(bots, total)} />
-        </StatGrid>
-
-        <Panel
-          title="Clicks over time"
-          actions={
-            <div className="flex items-center gap-4 text-xs text-muted-foreground">
-              <LegendDot color="var(--chart-2)" label="Clicks" />
-              <LegendDot color="var(--chart-1)" label="Unique humans" />
+        )}
+      </div>
+      {tab === 'overview' && (
+        <div aria-busy={loading} className={cn('grid grid-cols-1 gap-4 transition-opacity', loading && 'opacity-60')}>
+          <section aria-label="Clicks over time" className="min-w-0 rounded-2xl border bg-card px-4 py-5 sm:px-7 sm:py-6">
+            <h2 className="sr-only">Clicks over time</h2>
+            <div className="mb-4 flex flex-wrap items-start gap-x-6 gap-y-2 max-sm:justify-between sm:gap-x-12">
+              <div className="grid gap-1">
+                <LegendDot color="var(--primary)" label={`Clicks, last ${days} days`} />
+                <b className="text-3xl font-semibold tracking-tight tabular-nums sm:text-4xl">
+                  {total.toLocaleString('en-US')}
+                </b>
+                <span className="text-sm text-muted-foreground">
+                {delta === null ? (
+                  'No clicks in the previous period'
+                ) : (
+                  <>
+                    <b
+                      className={cn(
+                        'font-semibold',
+                        previous >= 100 && delta >= 10
+                          ? 'text-chart-1'
+                          : previous >= 100 && delta <= -10
+                            ? 'text-destructive'
+                            : 'text-foreground'
+                      )}
+                    >
+                      {delta > 0 ? '↑ ' : delta < 0 ? '↓ ' : ''}
+                      {Math.abs(delta)}%
+                    </b>{' '}
+                    vs previous {days} days
+                  </>
+                )}
+              </span>
+              </div>
+              <div className="grid gap-1">
+                <span className="text-sm text-muted-foreground">Unique visitors</span>
+                <b className="text-3xl font-semibold tracking-tight tabular-nums sm:text-4xl">
+                  {uniqueVisitors.toLocaleString('en-US')}
+                </b>
+              </div>
             </div>
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
+              <span>
+                {link.clickCount.toLocaleString('en-US')} all-time clicks since <LocalTime value={link.createdAt} dateOnly />
+              </span>
+              <label className="flex cursor-pointer items-center gap-2">
+                <Checkbox checked={compare} onChange={() => setCompare(!compare)} />
+                Show previous period
+                {compare && <span className="w-5 border-t-2 border-dashed" />}
+              </label>
+            </div>
+            {series.every((p) => p.count === 0 && (!compare || !p.previous)) ? (
+              <Empty text="No clicks yet. Share the link or choose a longer range." />
+            ) : (
+              <TrafficChart key={days} series={series} compare={compare} />
+            )}
+            <div className="mt-5 grid gap-2 border-t pt-4 text-sm">
+              <div className="flex flex-wrap justify-between gap-2">
+                <span>
+                  Human clicks <b>{human.toLocaleString('en-US')}</b> ({percentLabel(human, total)})
+                </span>
+                <span>
+                  Bot clicks <b>{bots.toLocaleString('en-US')}</b> ({percentLabel(bots, total)})
+                </span>
+              </div>
+
+            </div>
+          </section>
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1.65fr_1fr]">
+            <BarListCard title="Countries" total={total} countries={byCountry} rows={labelled(byCountry, countryLabel)} />
+            <BarListCard title="Referrers" total={total} rows={labelled(byReferrer, referrerLabel)} />
+          </div>
+          <details className="group">
+            <summary className="flex items-center gap-2 py-2 text-sm font-medium text-muted-foreground">
+              <ChevronRight className="size-4 shrink-0 group-open:rotate-90" /> Device and browser details
+            </summary>
+            <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-3">
+              <BarListCard title="Browsers" total={total} rows={labelled(byBrowser)} />
+              <BarListCard title="Operating systems" total={total} rows={labelled(byOs)} />
+              <BarListCard title="Devices" total={total} rows={labelled(byDevice)} />
+            </div>
+          </details>
+
+          {outcomes.fallback + outcomes.blocked + outcomes.password_failed === 0 ? null : (
+            <Panel
+              title="Visit outcomes"
+              description="Every visit in this period. Only redirected visits count toward the charts above and the click limit."
+              bodyClassName="p-0"
+            >
+              <dl className="grid grid-cols-2 gap-px bg-border sm:grid-cols-4">
+                {CLICK_OUTCOMES.map((o) => (
+                  <div key={o} className="grid gap-1 bg-card px-5 py-4">
+                    <dt className="text-sm text-muted-foreground">{OUTCOME_LABELS[o]}</dt>
+                    <dd className="text-xl font-semibold tracking-tight tabular-nums">
+                      {outcomes[o].toLocaleString('en-US')}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </Panel>
+          )}
+        </div>
+      )}
+
+      {tab === 'settings' && (
+        <Panel
+          title="Link settings"
+          description="How this link behaves for visitors: its schedule, limits, and protection."
+          actions={
+            !readOnly && (
+              <Button variant="outline" size="sm" onClick={() => setEditorOpen(true)}>
+                <Pencil /> Edit
+              </Button>
+            )
           }
         >
-          {series.every((p) => p.count === 0) ? (
-            <Empty text="No clicks in this period." />
-          ) : (
-            <ChartContainer config={seriesConfig} className="h-[260px] w-full">
-              <AreaChart data={series} margin={{ left: -20, right: 8, top: 8 }}>
-                <defs>
-                  <linearGradient id="fill-count" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="var(--color-count)" stopOpacity={0.25} />
-                    <stop offset="100%" stopColor="var(--color-count)" stopOpacity={0} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid vertical={false} strokeDasharray="3 3" />
-                <XAxis dataKey="day" tickLine={false} axisLine={false} tickMargin={8}
-                  tickFormatter={(v: string) => v.slice(5)} />
-                <YAxis tickLine={false} axisLine={false} allowDecimals={false} />
-                <ChartTooltip content={<ChartTooltipContent />} />
-                <Area type="monotone" dataKey="count" stroke="var(--color-count)" fill="url(#fill-count)" strokeWidth={2} />
-                <Area type="monotone" dataKey="unique" stroke="var(--color-unique)" fill="var(--color-unique)" fillOpacity={0.06} strokeWidth={2} />
-              </AreaChart>
-            </ChartContainer>
-          )}
+          <LinkSettings link={link} className="lg:grid-cols-3 lg:gap-8" />
         </Panel>
+      )}
 
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          <BarListCard title="Countries" total={total} rows={labelled(byCountry, countryLabel)} />
-          <BarListCard title="Referrers" total={total} rows={labelled(byReferrer, referrerLabel)} />
-          <BarListCard title="Browsers" total={total} rows={labelled(byBrowser)} />
-          <BarListCard title="Operating systems" total={total} rows={labelled(byOs)} />
-          <BarListCard title="Devices" total={total} rows={labelled(byDevice)} />
-          <BarListCard
-            title="Bot vs human" total={total}
-            rows={total === 0 ? [] : [{ label: 'Humans', count: human }, { label: 'Bots', count: bots }]}
-          />
-        </div>
-
-        <Panel
-          title="Visit outcomes"
-          description="Every visit in this period. Only redirected visits count toward the charts above and the click limit."
-          bodyClassName="p-0"
-        >
-          <dl className="grid grid-cols-2 gap-px bg-border sm:grid-cols-4">
-            {CLICK_OUTCOMES.map((o) => (
-              <div key={o} className="grid gap-1 bg-card px-5 py-4">
-                <dt className="text-sm text-muted-foreground">{OUTCOME_LABELS[o]}</dt>
-                <dd className="text-xl font-semibold tracking-tight tabular-nums">{outcomes[o].toLocaleString('en-US')}</dd>
-              </div>
-            ))}
-          </dl>
-        </Panel>
-      </div>
-
-      <Panel
-        title="Link settings"
-        description="How this link behaves for visitors: its schedule, limits, and protection."
-        actions={!readOnly && (
-          <Button variant="outline" size="sm" onClick={() => setEditorOpen(true)}><Pencil /> Edit</Button>
-        )}
-      >
-        <LinkSettings link={link} className="lg:grid-cols-3 lg:gap-8" />
-      </Panel>
-
-      <ClickLog key={code} code={code} initial={initial.log} countries={byCountry} />
+      {tab === 'log' && <ClickLog key={code} code={code} countries={byCountry} />}
 
       {!readOnly && (
         <LinkEditorSheet
@@ -250,21 +339,20 @@ function AnalyticsPage() {
           link={link}
           onSaved={onSaved}
           onShowQr={(l) => setQrFor(l.code)}
-          onDelete={onDelete}
+          onDelete={() => setDeleting(true)}
         />
+      )}
+      {!readOnly && deleting && (
+        <DeleteLinksDialog target={`/${link.code}`} onClose={() => setDeleting(false)} onDelete={onDelete} />
       )}
       <LinkQrDialog code={qrFor} onClose={() => setQrFor(null)} />
     </div>
   )
 }
 
-function percentHint(n: number, total: number) {
-  return total === 0 ? 'No clicks yet' : `${percentLabel(n, total)} of clicks`
-}
-
 function LegendDot({ color, label }: { color: string; label: string }) {
   return (
-    <span className="flex items-center gap-1.5">
+    <span className="flex items-center gap-1.5 text-sm font-medium">
       <span className="size-2 rounded-full" style={{ background: color }} aria-hidden />
       {label}
     </span>
@@ -272,7 +360,11 @@ function LegendDot({ color, label }: { color: string; label: string }) {
 }
 
 function Empty({ text, className }: { text: string; className?: string }) {
-  return <div className={cn('flex h-[200px] items-center justify-center text-sm text-muted-foreground', className)}>{text}</div>
+  return (
+    <div className={cn('flex h-[200px] items-center justify-center text-sm text-muted-foreground', className)}>
+      {text}
+    </div>
+  )
 }
 
 interface BarListRow {
@@ -281,22 +373,90 @@ interface BarListRow {
 }
 
 /** Labelled horizontal bars; percentages are of `total`, so a top-N list needn't sum to 100%. */
-function BarListCard({ title, rows, total }: { title: string; rows: BarListRow[]; total: number }) {
+function BarListCard({
+  title,
+  rows,
+  total,
+  countries,
+}: {
+  countries?: NamedCount[]
+  title: string
+  rows: BarListRow[]
+  total: number
+}) {
+  const [expanded, setExpanded] = useState(false)
+  const [highlight, setHighlight] = useState<string>()
   const max = Math.max(...rows.map((r) => r.count), 1)
   return (
-    <Panel title={title} bodyClassName="p-3">
-      {rows.length === 0 ? <Empty text="No data yet." className="h-[160px]" /> : (
-        <ul className="grid gap-1">
-          {rows.map((r) => (
-            <li key={r.label} className="relative flex items-center justify-between gap-3 rounded-md px-2.5 py-1.5 text-sm">
-              <div
-                className="absolute inset-y-0 left-0 rounded-md bg-chart-2/12 dark:bg-chart-2/20"
-                style={{ width: `${(r.count / max) * 100}%` }}
-              />
-              <span className="relative truncate" title={r.label}>{r.label}</span>
-              <span className="relative shrink-0 font-medium tabular-nums">
+    <Panel
+      title={title}
+      actions={
+        rows.length > 6 && (
+          <button
+            className="cursor-pointer text-sm text-primary hover:underline"
+            aria-expanded={expanded}
+            onClick={() => setExpanded(!expanded)}
+          >
+            {expanded ? 'Show top six' : `See all ${rows.length}`}
+          </button>
+        )
+      }
+      bodyClassName={cn('p-3', countries?.some((row) => row.name) && 'grid items-center gap-2 sm:grid-cols-[1fr_1.08fr]')}
+    >
+      {countries?.some((row) => row.name) && (
+        <ClientOnly fallback={<div className="aspect-[1.5] rounded-lg bg-muted" />}>
+          <Suspense fallback={<div className="aspect-[1.5] rounded-lg bg-muted" />}>
+            <TrafficMap rows={countries} highlight={highlight} />
+          </Suspense>
+        </ClientOnly>
+      )}
+      {rows.length === 0 ? (
+        <Empty text="No data yet." className="h-[160px]" />
+      ) : (
+        <ul className="@container grid max-h-[316px] gap-1 overflow-auto">
+          {(expanded ? rows : rows.slice(0, 6)).map((r, i) => (
+            <li
+              key={i}
+              onMouseEnter={() => setHighlight(countries?.[i].name ?? undefined)}
+              onMouseLeave={() => setHighlight(undefined)}
+              className="relative flex min-h-9 items-center justify-between gap-2 rounded-md px-1 py-1 text-sm"
+            >
+              <span className="relative flex min-w-0 flex-1 items-center gap-2" title={r.label}>
+                {title === 'Referrers' &&
+                  (r.label.toLowerCase() === 'direct' ? (
+                    <span className="grid size-6 shrink-0 place-items-center rounded-lg border bg-muted">
+                      <MousePointer2 aria-hidden className="size-3.5" />
+                    </span>
+                  ) : (
+                    <SiteIcon small url={r.label} />
+                  ))}
+                <span className="min-w-0 wrap-anywhere">
+                  {countries?.[i].name ? (
+                    <>
+                      <span className="mr-1.5 inline-block w-5 font-mono text-xs text-muted-foreground">
+                        {countries[i].name}
+                      </span>
+                      {r.label.replace(/^\p{Regional_Indicator}{2} /u, '')}
+                    </>
+                  ) : (
+                    r.label
+                  )}
+                </span>
+              </span>
+              <span
+                className="hidden h-1.5 w-12 shrink-0 @min-[18.5rem]:block overflow-hidden rounded-full bg-secondary"
+                aria-hidden
+              >
+                <span
+                  className="block h-full rounded-full bg-primary/75"
+                  style={{ width: `${(r.count / max) * 100}%` }}
+                />
+              </span>
+              <span className="relative w-24 shrink-0 text-right font-medium tabular-nums">
                 {r.count.toLocaleString('en-US')}
-                <span className="ml-2 inline-block w-10 text-right font-normal text-muted-foreground">{percentLabel(r.count, total)}</span>
+                <span className="ml-2 inline-block w-10 text-right font-normal text-muted-foreground">
+                  {percentLabel(r.count, total)}
+                </span>
               </span>
             </li>
           ))}
@@ -308,26 +468,37 @@ function BarListCard({ title, rows, total }: { title: string; rows: BarListRow[]
 
 type ClickLogPage = Awaited<ReturnType<typeof getClickLog>>
 
-function ClickLog({ code, initial, countries }: { code: string; initial: ClickLogPage; countries: NamedCount[] }) {
+function ClickLog({ code, countries }: { code: string; countries: NamedCount[] }) {
   const [filter, setFilter] = useState<ClickLogFilter>({})
-  const [clicks, setClicks] = useState(initial.clicks)
-  const [cursor, setCursor] = useState(initial.nextCursor)
-  const [loading, setLoading] = useState(false)
+  const [clicks, setClicks] = useState<ClickLogPage['clicks']>([])
+  const [cursor, setCursor] = useState<ClickLogPage['nextCursor']>(null)
+  const [loading, setLoading] = useState(true)
+  const [failed, setFailed] = useState(false)
+
+  const request = useRef(0)
+  useEffect(() => {
+    void load({})
+  }, [code])
 
   async function load(next: ClickLogFilter, after?: ClickLogPage['nextCursor']) {
+    setFailed(false)
+    const current = ++request.current
     setLoading(true)
     try {
       const page = await getClickLog({ data: { code, ...next, cursor: after ?? undefined } })
+      if (current !== request.current) return
       setClicks((prev) => (after ? [...prev, ...page.clicks] : page.clicks))
       setCursor(page.nextCursor)
     } catch {
-      toast.error("Couldn't load clicks")
+      if (current === request.current) setFailed(true)
     } finally {
-      setLoading(false)
+      if (current === request.current) setLoading(false)
     }
   }
 
   function applyFilter(next: ClickLogFilter) {
+    setClicks([])
+    setCursor(null)
     setFilter(next)
     void load(next)
   }
@@ -358,7 +529,9 @@ function ClickLog({ code, initial, countries }: { code: string; initial: ClickLo
           >
             <option value="*">All countries</option>
             {countries.map((c) => (
-              <option key={c.name ?? ''} value={c.name ?? ''}>{countryLabel(c.name)}</option>
+              <option key={c.name ?? ''} value={c.name ?? ''}>
+                {countryLabel(c.name)}
+              </option>
             ))}
           </Select>
           <Button variant="outline" asChild>
@@ -369,6 +542,14 @@ function ClickLog({ code, initial, countries }: { code: string; initial: ClickLo
         </>
       }
     >
+      {failed && (
+        <div role="alert" className="flex items-center justify-between p-4 text-sm">
+          Couldn’t load visits.
+          <Button variant="outline" onClick={() => load(filter)}>
+            Retry
+          </Button>
+        </div>
+      )}
       <Table>
         <TableHeader className="bg-muted/40">
           <TableRow className="hover:bg-transparent">
@@ -381,10 +562,14 @@ function ClickLog({ code, initial, countries }: { code: string; initial: ClickLo
           </TableRow>
         </TableHeader>
         <TableBody>
-          {clicks.length === 0 && (
+          {clicks.length === 0 && !failed && (
             <TableRow>
               <TableCell colSpan={6} className="py-14 text-center text-muted-foreground">
-                {filter.humansOnly || filter.country !== undefined ? 'No clicks match these filters.' : 'No clicks yet.'}
+                {loading
+                  ? 'Loading visits…'
+                  : filter.humansOnly || filter.country !== undefined
+                    ? 'No clicks match these filters.'
+                    : 'No clicks yet.'}
               </TableCell>
             </TableRow>
           )}
@@ -393,7 +578,11 @@ function ClickLog({ code, initial, countries }: { code: string; initial: ClickLo
               <TableCell className="whitespace-nowrap pl-5 text-muted-foreground">
                 <LocalTime value={c.timestamp} />
                 {c.outcome !== 'redirected' && (
-                  <div className="mt-1"><Badge variant="outline" className="rounded-full font-medium">{OUTCOME_LABELS[c.outcome]}</Badge></div>
+                  <div className="mt-1">
+                    <Badge variant="outline" className="rounded-full font-medium">
+                      {OUTCOME_LABELS[c.outcome]}
+                    </Badge>
+                  </div>
                 )}
               </TableCell>
               <TableCell className="font-mono text-xs">{c.ip ?? '—'}</TableCell>
@@ -403,13 +592,24 @@ function ClickLog({ code, initial, countries }: { code: string; initial: ClickLo
               <TableCell className="max-w-[140px] truncate">{referrerLabel(c.referrer)}</TableCell>
               <TableCell>
                 <div className="flex items-center gap-1.5 whitespace-nowrap">
-                  {c.isBot ? <Bot className="h-3.5 w-3.5 text-orange-500" /> : <User className="h-3.5 w-3.5 text-emerald-500" />}
+                  {c.isBot ? (
+                    <Bot className="h-3.5 w-3.5 text-orange-500" />
+                  ) : (
+                    <User className="h-3.5 w-3.5 text-emerald-500" />
+                  )}
                   <span>{c.browser ?? 'Unknown'}</span>
-                  {c.isBot && <Badge variant="secondary" className="rounded-full font-medium">bot</Badge>}
+                  {c.isBot && (
+                    <Badge variant="secondary" className="rounded-full font-medium">
+                      bot
+                    </Badge>
+                  )}
                 </div>
                 <div className="text-xs text-muted-foreground">{[c.os, c.deviceType].filter(Boolean).join(' · ')}</div>
               </TableCell>
-              <TableCell className="hidden max-w-[220px] truncate text-xs text-muted-foreground lg:table-cell" title={c.userAgent ?? ''}>
+              <TableCell
+                className="hidden max-w-[220px] truncate text-xs text-muted-foreground lg:table-cell"
+                title={c.userAgent ?? ''}
+              >
                 {c.userAgent ?? '—'}
               </TableCell>
             </TableRow>

@@ -6,33 +6,41 @@ import { Button } from '~/components/ui/button'
 
 function StatusPanel({ icon: Icon, title, text, children }: { icon: LucideIcon; title: string; text: string; children?: ReactNode }) {
   return (
-    <div className="grid justify-items-center gap-4 rounded-xl border bg-card px-6 py-20 text-center shadow-sm">
-      <span className="grid size-11 place-items-center rounded-xl border bg-muted/50 text-muted-foreground">
-        <Icon className="size-5" />
-      </span>
-      <div className="grid gap-1">
-        <h1 className="text-lg font-semibold tracking-tight">{title}</h1>
-        <p className="max-w-sm text-sm text-muted-foreground">{text}</p>
-      </div>
-      <div className="flex gap-2">
+    <div className="mx-auto my-10 grid w-full max-w-md gap-3 rounded-2xl border bg-card p-8 sm:my-16">
+      <Icon aria-hidden className="size-6 text-muted-foreground" />
+      <h1 className="text-3xl font-semibold tracking-tight">{title}</h1>
+      <p className="text-pretty text-muted-foreground">{text}</p>
+      <div className="mt-3 flex flex-wrap gap-2">
         {children}
-        <Button variant="outline" asChild>
-          <Link to="/dashboard">Back to dashboard</Link>
+        <Button variant={children ? 'outline' : 'default'} asChild>
+          <Link to="/dashboard">Go to your links</Link>
         </Button>
       </div>
     </div>
   )
 }
 
-export function NotFound({ text = "This page doesn't exist." }: { text?: string }) {
-  return <StatusPanel icon={SearchX} title="Not found" text={text} />
+export function NotFound({ title = 'This page doesn’t exist', text = 'Check the address, or go back to your links.' }: { title?: string; text?: string }) {
+  return <StatusPanel icon={SearchX} title={title} text={text} />
 }
 
 export function RouteError({ reset }: ErrorComponentProps) {
   const router = useRouter()
   return (
-    <StatusPanel icon={AlertTriangle} title="Something went wrong" text="We couldn't load this page. Try again in a moment.">
+    <StatusPanel icon={AlertTriangle} title="This page didn’t load" text="The server didn’t respond in time or returned an error. Try again; if it keeps happening, check the server logs.">
       <Button onClick={() => { reset(); router.invalidate() }}>Try again</Button>
     </StatusPanel>
   )
+}
+
+export function DashboardSkeleton() {
+  return <div role="status" className="mx-auto grid max-w-6xl gap-5 p-6 motion-safe:animate-pulse">
+    <span className="sr-only">Loading dashboard</span>
+    <div className="h-8 w-40 rounded bg-secondary" />
+    <div className="h-16 rounded-xl bg-secondary" />
+    {[0, 1, 2, 3].map(i => <div key={i} className="flex items-center gap-4 border-b pb-4">
+      <div className="size-10 rounded-lg bg-secondary" />
+      <div className="grid flex-1 gap-2"><div className="h-4 w-1/4 rounded bg-secondary" /><div className="h-3 w-1/2 rounded bg-secondary" /></div>
+    </div>)}
+  </div>
 }

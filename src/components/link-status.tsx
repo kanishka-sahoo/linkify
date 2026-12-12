@@ -41,10 +41,11 @@ export const LINK_STATES: Record<LinkState, { label: string; tone: string; dot: 
 
 export const linkState = (link: SafeLink): LinkState => getLinkAvailability(link).state
 
-export function StatusBadge({ state, className }: { state: LinkState; className?: string }) {
+export function StatusBadge({ state, className, plain }: { state: LinkState; className?: string; plain?: boolean }) {
   const { label, tone, dot } = LINK_STATES[state]
   return (
-    <span className={cn('inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset', tone, className)}>
+    <span className={cn('inline-flex items-center gap-1.5 whitespace-nowrap text-xs font-medium',
+      plain ? 'text-foreground' : ['rounded-full px-2 py-0.5 ring-1 ring-inset', tone], className)}>
       <span className={cn('size-1.5 rounded-full', dot)} aria-hidden />
       {label}
     </span>

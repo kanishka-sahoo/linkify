@@ -1,13 +1,37 @@
+import { DeleteLinksDialog } from '~/components/delete-links-dialog'
+import { LinkCommands } from '~/components/link-commands'
+import { FloatingNewLink, QuickLink } from '~/components/quick-link'
+import { CopyLink, InlineTitle, ShareLink, SiteIcon, Sparkline, copyLink, useShortBase } from '~/components/link-tools'
+import { Dialog, DialogClose, DialogTrigger, DialogContent, DialogDescription, DialogTitle } from '~/components/ui/dialog'
+import { ChevronRight, Pause, Play, Tags } from 'lucide-react'
 import { Link, createFileRoute, useRouter, useRouteContext } from '@tanstack/react-router'
-import { useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import {
-  ArrowDown, ArrowUp, ArrowUpDown, BarChart3, Check, Copy, CopyPlus, Download, EyeOff, Info, Link2, Lock,
-  MoreHorizontal, Pencil, Plus, QrCode, Search, SearchX, SlidersHorizontal, TimerOff, Trash2, Upload, X,
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  BarChart3,
+  Check,
+  Copy,
+  CopyPlus,
+  Download,
+  EyeOff,
+  Info,
+  Lock,
+  MoreHorizontal,
+  Pencil,
+  Plus,
+  QrCode,
+  Search,
+  SearchX,
+  SlidersHorizontal,
+  TimerOff,
+  Trash2,
+  Upload,
+  X,
 } from 'lucide-react'
-import {
-  bulkDeleteLinks, bulkExpireLinks, deleteLink, getOverview, listLinks,
-} from '~/lib/links'
+import { bulkDeleteLinks, bulkExpireLinks, deleteLink, editLinkField, getOverview, listLinks } from '~/lib/links'
 import { listUserDirectory } from '~/lib/users'
 import type { SafeLink as LinkRow } from '~/lib/links'
 import { csvCell } from '~/lib/csv'
@@ -16,11 +40,9 @@ import { Button } from '~/components/ui/button'
 import { Input } from '~/components/ui/input'
 import { Checkbox } from '~/components/ui/checkbox'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '~/components/ui/table'
-import {
-  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
-} from '~/components/ui/dropdown-menu'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '~/components/ui/dropdown-menu'
 import { Select } from '~/components/ui/select'
-import { PageHeader, Stat, StatGrid } from '~/components/page-header'
+import { PageHeader } from '~/components/page-header'
 import { LinkEditorSheet } from '~/components/link-form'
 import { LinkQrDialog } from '~/components/link-qr-dialog'
 import { LinkImportDialog } from '~/components/link-import-dialog'
@@ -36,10 +58,6 @@ export const Route = createFileRoute('/dashboard/')({
   },
   component: LinksPage,
 })
-
-function shortUrl(code: string) {
-  return `${window.location.origin}/${code}`
-}
 
 type SortKey = 'code' | 'url' | 'clickCount' | 'createdAt' | 'expiresAt'
 type StatusFilter = 'all' | LinkState | 'protected' | 'unused'
@@ -73,6 +91,9 @@ interface RowActions {
   open: (link: LinkRow) => void
   qr: (link: LinkRow) => void
   copy: (link: LinkRow) => void
+  trends: Record<string, number[]>
+  refresh?: () => void
+  togglePause?: (link: LinkRow) => void
   filterByTag: (tag: string) => void
   edit?: (link: LinkRow) => void
   duplicate?: (link: LinkRow) => void
@@ -81,6 +102,8 @@ interface RowActions {
 
 function LinksPage() {
   const router = useRouter()
+  const base = useShortBase()
+  const shortUrl = (code: string) => `${base}/${code}`
   const { user } = useRouteContext({ from: '/dashboard' })
   const isAdmin = user?.role === 'admin'
   const readOnly = user?.role === 'guest'
@@ -100,10 +123,22 @@ function LinksPage() {
   const [importOpen, setImportOpen] = useState(false)
   const [bulkEditOpen, setBulkEditOpen] = useState(false)
 
-  const allTags = useMemo(
-    () => [...new Set(links.flatMap((l) => l.tags))].sort(),
-    [links],
-  )
+  const [mobile, setMobile] = useState<boolean | null>(null)
+  useEffect(() => {
+    const media = window.matchMedia('(width < 48rem)')
+    const sync = () => setMobile(media.matches)
+    sync()
+    media.addEventListener('change', sync)
+    return () => media.removeEventListener('change', sync)
+  }, [])
+  const [deleting, setDeleting] = useState<LinkRow | 'bulk' | null>(null)
+  const [draft, setDraft] = useState('')
+  const [created, setCreated] = useState<LinkRow>()
+  const latest = created && (links.find((link) => link.id === created.id) ?? created)
+  const [filtersOpen, setFiltersOpen] = useState(false)
+  const [tagSearch, setTagSearch] = useState('')
+  const [limit, setLimit] = useState(50)
+  const allTags = useMemo(() => [...new Set(links.flatMap((l) => l.tags))].sort(), [links])
 
   const ownerOf = (link: LinkRow): LinkOwner | undefined => (link.userId ? ownerById.get(link.userId) : undefined)
 
@@ -113,13 +148,7 @@ function LinksPage() {
     return links.filter((l) => {
       if (q) {
         const owner = l.userId ? ownerById.get(l.userId) : null
-        const haystack = [
-          l.code,
-          l.url,
-          l.title ?? '',
-          ...l.tags,
-          ...(owner ? [owner.email, owner.name] : []),
-        ]
+        const haystack = [l.code, l.url, l.title ?? '', ...l.tags, ...(owner ? [owner.email, owner.name] : [])]
           .join('\n')
           .toLowerCase()
         if (!haystack.includes(q)) return false
@@ -132,8 +161,12 @@ function LinksPage() {
   }, [links, query, activeTags, ownerById])
 
   const statusCounts = useMemo(
-    () => Object.fromEntries(STATUS_FILTERS.map((f) => [f.value, matching.filter(f.matches).length])) as Record<StatusFilter, number>,
-    [matching],
+    () =>
+      Object.fromEntries(STATUS_FILTERS.map((f) => [f.value, matching.filter(f.matches).length])) as Record<
+        StatusFilter,
+        number
+      >,
+    [matching]
   )
 
   const filtered = useMemo(() => {
@@ -153,7 +186,7 @@ function LinksPage() {
 
   const filtersActive = query !== '' || status !== 'all' || activeTags.size > 0
   const activeCount = links.filter((l) => linkState(l) === 'active').length
-  const detailsLink = detailsId ? links.find((l) => l.id === detailsId) ?? null : null
+  const detailsLink = detailsId ? (links.find((l) => l.id === detailsId) ?? null) : null
 
   function clearFilters() {
     setQuery('')
@@ -173,19 +206,22 @@ function LinksPage() {
     router.invalidate()
   }
 
-  const allVisibleSelected = filtered.length > 0 && filtered.every((l) => selected.has(l.id))
+  const visible = filtered.slice(0, limit)
+  const allVisibleSelected = visible.length > 0 && visible.every((l) => selected.has(l.id))
 
   function toggleAll() {
     if (allVisibleSelected) {
       setSelected(new Set())
     } else {
-      setSelected(new Set(filtered.map((l) => l.id)))
+      if (visible.length > 100) return toast.error('Filter the list to select up to 100 links.')
+      setSelected(new Set(visible.map((l) => l.id)))
     }
   }
 
   function toggleOne(id: string) {
     const next = new Set(selected)
     if (next.has(id)) next.delete(id)
+    else if (next.size === 100) return toast.error('Select up to 100 links at a time.')
     else next.add(id)
     setSelected(next)
   }
@@ -206,31 +242,48 @@ function LinksPage() {
   }
 
   async function onDelete(link: LinkRow) {
-    if (!confirm(`Delete /${link.code}? This also deletes its analytics.`)) return
     await deleteLink({ data: { id: link.id } })
     toast.success('Link deleted')
     setEditorOpen(false)
+    if (link.id === created?.id) setCreated(undefined)
     refresh()
+  }
+
+  async function changeStatus(link: LinkRow, status: 'active' | 'paused', undo = false) {
+    try {
+      await editLinkField({ data: { id: link.id, status } })
+      refresh()
+      toast.success(status === 'paused' ? 'Link paused' : 'Link resumed', {
+        action: undo
+          ? undefined
+          : {
+              label: 'Undo',
+              onClick: () => void changeStatus(link, link.status === 'paused' ? 'paused' : 'active', true),
+            },
+      })
+    } catch (error) {
+      toast.error((error as Error).message)
+    }
   }
 
   const actions: RowActions = {
     open: readOnly ? (link) => setDetailsId(link.id) : (link) => openEditor(link),
     qr: (link) => setQrFor(link.code),
-    copy: async (link) => {
-      await navigator.clipboard.writeText(shortUrl(link.code))
-      toast.success('Short link copied', { description: shortUrl(link.code) })
-    },
+    copy: (link) => void copyLink(shortUrl(link.code)),
+    trends: overview.trends,
     filterByTag: toggleTag,
     ...(!readOnly && {
+      refresh,
+      togglePause: (link: LinkRow) => void changeStatus(link, link.status === 'paused' ? 'active' : 'paused'),
       edit: (link: LinkRow) => openEditor(link),
       duplicate: (link: LinkRow) => openEditor(link, true),
-      remove: onDelete,
+      remove: (link: LinkRow) => setDeleting(link),
     }),
   }
 
   async function onBulkDelete() {
-    if (!confirm(`Delete ${plural(selected.size, 'link')}? This also deletes their analytics.`)) return
     const { count } = await bulkDeleteLinks({ data: { ids: [...selected] } })
+    if (created && selected.has(created.id)) setCreated(undefined)
     toast.success(`${plural(count, 'link')} deleted`)
     refresh()
   }
@@ -261,7 +314,7 @@ function LinksPage() {
           l.clickCount,
           csvCell(l.createdAt ? new Date(l.createdAt).toISOString() : null),
           l.passwordProtected ? 'yes' : 'no',
-        ].join(','),
+        ].join(',')
       ),
     ].join('\n')
     const blob = new Blob([csv], { type: 'text/csv' })
@@ -273,82 +326,184 @@ function LinksPage() {
     toast.success(`Exported ${plural(rows.length, 'link')}`)
   }
 
-  const humans30d = overview.clicks30d - overview.bots30d
-  const shareOfClicks = (n: number) =>
-    overview.clicks30d === 0 ? 'Last 30 days' : `${Math.round((n / overview.clicks30d) * 100)}% of clicks`
-
+  const statusPicker = (
+    <Select aria-label="Filter by status" value={status} onChange={(e) => setStatus(e.target.value as StatusFilter)}>
+      {STATUS_FILTERS.map((f) => (
+        <option key={f.value} value={f.value}>
+          {f.value === 'all' ? 'All statuses' : f.label} ({statusCounts[f.value]})
+        </option>
+      ))}
+    </Select>
+  )
+  const tags = [...allTags, UNTAGGED].filter((t) =>
+    (t === UNTAGGED ? 'Untagged' : t).toLowerCase().includes(tagSearch.toLowerCase())
+  )
+  const tagPicker = (
+    <>
+      <Input
+        placeholder="Search tags"
+        aria-label="Search tags"
+        value={tagSearch}
+        onChange={(e) => setTagSearch(e.target.value)}
+      />
+      <div className="flex max-h-56 flex-wrap gap-2 overflow-auto">
+        {tags.map((t) => (
+          <TagChip key={t} active={activeTags.has(t)} onClick={() => toggleTag(t)}>
+            {t === UNTAGGED ? 'Untagged' : t}
+          </TagChip>
+        ))}
+        {!tags.length && <p className="text-sm">No matching tags.</p>}
+      </div>
+    </>
+  )
   return (
-    <div className={cn('grid grid-cols-1 gap-6', selected.size > 0 && 'pb-24')}>
+    <div
+      className={cn(
+        'grid grid-cols-1 gap-5',
+        (selected.size > 0 || !readOnly) && 'pb-24 md:pb-0',
+        selected.size > 0 && 'md:pb-24'
+      )}
+    >
       <PageHeader
         title="Links"
-        description={readOnly
-          ? 'A read-only view of the links shared with you. Open any link to see how it’s configured.'
-          : 'Create, share, and track your short links. Open a link to edit it.'}
-        actions={!readOnly && (
+        className="flex-row items-center justify-between sm:items-center"
+        actions={
           <>
-            <Button variant="outline" className="flex-1 bg-background sm:flex-none" onClick={() => setImportOpen(true)}>
-              <Upload /> Import
-            </Button>
-            <Button className="flex-1 sm:flex-none" onClick={() => openEditor(null)}>
-              <Plus /> New link
-            </Button>
+            <LinkCommands
+              links={links}
+              onNew={readOnly ? undefined : () => openEditor(null)}
+              onOpen={actions.open}
+              onImport={() => setImportOpen(true)}
+            />
+            {!readOnly && (
+              <Button variant="outline" className="bg-card" onClick={() => setImportOpen(true)}>
+                <Upload /> Import
+              </Button>
+            )}
           </>
-        )}
+        }
       />
-
-      <StatGrid label="Overview" className="sm:grid-cols-5">
-        <Stat className="col-span-2 sm:col-span-1" label="Links" value={overview.linkCount} hint={`${activeCount.toLocaleString('en-US')} active`} />
-        <Stat label="Clicks" value={overview.clicks30d} hint="Last 30 days" />
-        <Stat label="Unique humans" value={overview.unique30d} hint="Last 30 days" />
-        <Stat label="Humans" value={humans30d} hint={shareOfClicks(humans30d)} />
-        <Stat label="Bots" value={overview.bots30d} hint={shareOfClicks(overview.bots30d)} />
-      </StatGrid>
-
-      <section aria-label="Links" className="grid grid-cols-1 gap-3">
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
-          <div className="flex gap-2 lg:w-80 lg:shrink-0">
-            <div className="relative flex-1">
-              <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                type="search"
-                placeholder="Search links…"
-                aria-label="Search links"
-                className="bg-background pl-9"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-              />
-            </div>
-            <Select
-              aria-label="Sort links"
-              className="w-40 md:hidden"
-              value={sortKey}
-              onChange={(e) => toggleSort(e.target.value as SortKey)}
-            >
-              {SORT_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-            </Select>
-          </div>
-          <StatusTabs value={status} counts={statusCounts} onChange={setStatus} />
+      {!readOnly && (
+        <div className="relative">
+          <QuickLink
+            url={draft}
+            setUrl={setDraft}
+            result={latest}
+            setResult={setCreated}
+            onOptions={() => openEditor(null)}
+            onQr={setQrFor}
+            refresh={refresh}
+          />
+          {!selected.size && <FloatingNewLink onNew={() => openEditor(null)} />}
         </div>
-
-        {allTags.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="mr-1 text-xs font-medium text-muted-foreground">Tags</span>
-            {[...allTags, UNTAGGED].map((t) => (
-              <TagChip key={t} active={activeTags.has(t)} onClick={() => toggleTag(t)}>
+      )}
+      {links.length > 0 && (<>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-muted-foreground">
+        <span className="hidden md:block">
+          {activeCount} of {links.length} links active
+        </span>
+        <div className="flex items-center gap-3 md:ml-auto max-md:w-full">
+          <span>Last 30 days</span>
+          <Sparkline values={overview.daily} className="w-28 translate-y-0.5" />
+        </div>
+        <div className="flex w-full flex-wrap gap-x-3 gap-y-1 text-[13px] sm:gap-x-4 sm:text-sm md:w-auto">
+          <span>
+            <b className="text-base font-semibold tabular-nums text-foreground">{overview.clicks30d.toLocaleString('en-US')}</b> clicks
+          </span>
+          <span>
+            <b className="text-base font-semibold tabular-nums text-foreground">{overview.unique30d.toLocaleString('en-US')}</b> unique
+            <span className="hidden min-[410px]:inline"> visitors</span>
+          </span>
+          <span className="tabular-nums">
+            <b className="text-base font-semibold tabular-nums text-foreground">{overview.bots30d.toLocaleString('en-US')}</b> bot clicks
+          </span>
+        </div>
+      </div>
+      </>)}
+      <section aria-label="Links" className="grid grid-cols-1 gap-2">
+        <div className={cn('flex items-center gap-2', links.length === 0 && 'hidden')}>
+          <div className="relative min-w-0 flex-1 md:max-w-sm md:mr-auto">
+            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              id="link-search"
+              type="search"
+              placeholder="Search links…"
+              aria-label="Search links"
+              className="pl-9"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          </div>
+          <div className="hidden md:block">{statusPicker}</div>
+          <div className="relative hidden md:block">
+            <Button className="bg-card" variant="outline" popoverTarget="tag-picker" onClick={() => setTagSearch('')}>
+              <Tags /> Tags {activeTags.size || ''}
+            </Button>
+            <div
+              id="tag-picker"
+              popover="auto"
+              className="tag-picker w-80 rounded-xl border bg-popover p-4 text-popover-foreground shadow-lg"
+            >
+              {tagPicker}
+            </div>
+          </div>
+          <Button
+            variant="outline"
+            className="bg-card md:hidden"
+            onClick={() => {
+              setTagSearch('')
+              setFiltersOpen(true)
+            }}
+          >
+            <SlidersHorizontal /> Filters {activeTags.size || ''}
+          </Button>
+        </div>
+        <Dialog open={filtersOpen} onOpenChange={setFiltersOpen}>
+          <DialogContent className="bottom-dialog gap-4">
+            <DialogTitle>Filter links</DialogTitle>
+            <DialogDescription className="sr-only">Select any matching tags.</DialogDescription>
+            <div className="grid gap-3 md:hidden">
+              {statusPicker}
+              <Select aria-label="Sort links" value={sortKey} onChange={(e) => toggleSort(e.target.value as SortKey)}>
+                {SORT_OPTIONS.map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
+                  </option>
+                ))}
+              </Select>
+            </div>
+            {tagPicker}
+            <div className="flex justify-between">
+              <Button variant="ghost" onClick={clearFilters}>
+                Clear filters
+              </Button>
+              <Button onClick={() => setFiltersOpen(false)}>Show {plural(filtered.length, 'link')}</Button>
+            </div>
+          </DialogContent>
+        </Dialog>
+        {activeTags.size > 0 && (
+          <div className="flex flex-wrap gap-1">
+            {[...activeTags].map((t) => (
+              <TagChip key={t} active onClick={() => toggleTag(t)}>
                 {t === UNTAGGED ? 'Untagged' : t}
               </TagChip>
             ))}
           </div>
         )}
-
-        <div className="flex min-h-8 items-center justify-between gap-3 text-sm text-muted-foreground">
+        <div
+          className={cn(
+            (!filtersActive || links.length === 0) && 'md:hidden',
+            links.length === 0 && 'hidden',
+            'flex flex-wrap min-h-8 items-center justify-between gap-3 text-sm text-muted-foreground'
+          )}
+        >
           <label className="flex items-center gap-2 md:hidden">
             <Checkbox checked={allVisibleSelected} onChange={toggleAll} disabled={filtered.length === 0} />
             Select all
           </label>
           <span className="tabular-nums" aria-live="polite">
             {filtered.length === links.length
-              ? plural(links.length, 'link')
+              ? `${activeCount} of ${links.length} active`
               : `${filtered.length.toLocaleString('en-US')} of ${plural(links.length, 'link')}`}
           </span>
           {filtersActive && (
@@ -368,32 +523,42 @@ function LinksPage() {
             />
           ) : (
             <>
-              <LinksTable
-                links={filtered}
-                selected={selected}
-                allSelected={allVisibleSelected}
-                onToggleAll={toggleAll}
-                onToggle={toggleOne}
-                sortKey={sortKey}
-                sortAsc={sortAsc}
-                onSort={toggleSort}
-                ownerOf={isAdmin ? ownerOf : undefined}
-                actions={actions}
-              />
-              <ul className="divide-y md:hidden">
-                {filtered.map((link) => (
-                  <LinkCard
-                    key={link.id}
-                    link={link}
-                    selected={selected.has(link.id)}
-                    onToggle={() => toggleOne(link.id)}
-                    actions={actions}
-                  />
-                ))}
-              </ul>
+              {mobile !== true && (
+                <LinksTable
+                  links={visible}
+                  selected={selected}
+                  allSelected={allVisibleSelected}
+                  onToggleAll={toggleAll}
+                  onToggle={toggleOne}
+                  sortKey={sortKey}
+                  sortAsc={sortAsc}
+                  onSort={toggleSort}
+                  ownerOf={isAdmin ? ownerOf : undefined}
+                  actions={actions}
+                />
+              )}
+              {mobile !== false && (
+                <ul className="divide-y md:hidden">
+                  {visible.map((link) => (
+                    <LinkCard
+                      key={link.id}
+                      link={link}
+                      selected={selected.has(link.id)}
+                      onToggle={() => toggleOne(link.id)}
+                      actions={actions}
+                      owner={isAdmin ? ownerOf(link)?.name : undefined}
+                    />
+                  ))}
+                </ul>
+              )}
             </>
           )}
         </div>
+        {limit < filtered.length && (
+          <Button variant="outline" onClick={() => setLimit(limit + 50)}>
+            Show more links
+          </Button>
+        )}
       </section>
 
       {selected.size > 0 && (
@@ -403,18 +568,13 @@ function LinksPage() {
           onExport={onBulkExport}
           onExpire={onBulkExpire}
           onEdit={() => setBulkEditOpen(true)}
-          onDelete={onBulkDelete}
+          onDelete={() => setDeleting('bulk')}
           onClear={() => setSelected(new Set())}
         />
       )}
 
       {readOnly ? (
-        <LinkDetailsSheet
-          link={detailsLink}
-          ownerOf={ownerOf}
-          onClose={() => setDetailsId(null)}
-          onShowQr={actions.qr}
-        />
+        <LinkDetailsSheet link={detailsLink} ownerOf={ownerOf} onClose={() => setDetailsId(null)} onShowQr={actions.qr} />
       ) : (
         <LinkEditorSheet
           open={editorOpen}
@@ -422,9 +582,17 @@ function LinksPage() {
           link={editing}
           duplicate={duplicating}
           owner={editing && isAdmin ? ownerOf(editing) : undefined}
-          onSaved={refresh}
+          initialUrl={editing ? '' : draft}
+          onSaved={(saved) => {
+            if (!editing || duplicating) {
+              setCreated(saved)
+              setDraft('')
+              window.scrollTo({ top: 0 })
+            } else if (created?.id === saved.id) setCreated(saved)
+            refresh()
+          }}
           onShowQr={actions.qr}
-          onDelete={onDelete}
+          onDelete={setDeleting}
         />
       )}
       <LinkImportDialog open={importOpen} onOpenChange={setImportOpen} onImported={refresh} />
@@ -436,42 +604,15 @@ function LinksPage() {
         isAdmin={isAdmin}
         onSaved={refresh}
       />
+      {!readOnly && deleting && (
+        <DeleteLinksDialog
+          target={deleting === 'bulk' ? plural(selected.size, 'link') : `/${deleting.code}`}
+          count={deleting === 'bulk' ? selected.size : 1}
+          onClose={() => setDeleting(null)}
+          onDelete={deleting === 'bulk' ? onBulkDelete : () => onDelete(deleting)}
+        />
+      )}
       <LinkQrDialog code={qrFor} onClose={() => setQrFor(null)} />
-    </div>
-  )
-}
-
-/** Segmented status filter with live counts; scrolls sideways on narrow screens. */
-function StatusTabs({ value, counts, onChange }: {
-  value: StatusFilter
-  counts: Record<StatusFilter, number>
-  onChange: (value: StatusFilter) => void
-}) {
-  return (
-    <div className="scrollbar-none -mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
-      <div role="group" aria-label="Filter by status" className="inline-flex gap-0.5 rounded-lg border bg-muted/60 p-0.5">
-        {STATUS_FILTERS.map((f) => {
-          const active = value === f.value
-          return (
-            <button
-              key={f.value}
-              type="button"
-              aria-pressed={active}
-              onClick={() => onChange(f.value)}
-              className={cn(
-                'flex h-8 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-md px-3 text-sm font-medium transition-colors',
-                'focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
-                active ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
-              )}
-            >
-              {f.label}
-              <span className={cn('text-xs tabular-nums', active ? 'text-muted-foreground' : 'text-muted-foreground/60')}>
-                {counts[f.value]}
-              </span>
-            </button>
-          )
-        })}
-      </div>
     </div>
   )
 }
@@ -484,11 +625,11 @@ function TagChip({ active, onClick, children }: { active: boolean; onClick: () =
       onClick={onClick}
       title={active ? 'Remove tag filter' : 'Filter by this tag'}
       className={cn(
-        'inline-flex h-7 cursor-pointer items-center gap-1 rounded-full border px-2.5 text-xs font-medium transition-colors',
+        'inline-flex h-9 cursor-pointer items-center gap-1 rounded-full border px-2.5 text-xs font-medium transition-colors',
         'focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
         active
-          ? 'border-foreground bg-foreground text-background'
-          : 'border-border bg-background text-muted-foreground hover:border-foreground/30 hover:text-foreground',
+          ? 'border-primary bg-accent text-primary'
+          : 'border-border bg-background text-muted-foreground hover:border-foreground/30 hover:text-foreground'
       )}
     >
       {active && <Check className="size-3" />}
@@ -498,7 +639,16 @@ function TagChip({ active, onClick, children }: { active: boolean; onClick: () =
 }
 
 function LinksTable({
-  links, selected, allSelected, onToggleAll, onToggle, sortKey, sortAsc, onSort, ownerOf, actions,
+  links,
+  selected,
+  allSelected,
+  onToggleAll,
+  onToggle,
+  sortKey,
+  sortAsc,
+  onSort,
+  ownerOf,
+  actions,
 }: {
   links: LinkRow[]
   selected: Set<string>
@@ -523,10 +673,20 @@ function LinksTable({
             </TableHead>
             <SortableHead label="Link" sortKeyName="code" {...sortProps} />
             <TableHead>Status</TableHead>
-            <SortableHead label="Clicks" sortKeyName="clickCount" className="text-right" {...sortProps} />
-            <SortableHead label="Created" sortKeyName="createdAt" className="hidden lg:table-cell" {...sortProps} />
+            <TableHead className="hidden whitespace-nowrap lg:table-cell" title="Daily clicks scaled to each link’s peak">
+              30d trend
+            </TableHead>
+            <SortableHead
+              label="All-time clicks"
+              sortKeyName="clickCount"
+              className="whitespace-nowrap text-right"
+              {...sortProps}
+            />
+            <SortableHead label="Created" sortKeyName="createdAt" className="hidden pl-8 lg:table-cell" {...sortProps} />
             {ownerOf && <TableHead className="hidden xl:table-cell">Owner</TableHead>}
-            <TableHead className="w-24 pr-4"><span className="sr-only">Actions</span></TableHead>
+            <TableHead className="w-24 pr-4">
+              <span className="sr-only">Actions</span>
+            </TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -544,23 +704,51 @@ function LinksTable({
                 </TableCell>
                 {/* w-full + max-w-0 lets the identity column absorb spare width and truncate long URLs. */}
                 <TableCell className="w-full max-w-0 py-3">
-                  <LinkIdentity link={link} actions={actions} />
+                  <LinkIdentity link={link} actions={actions} owner={owner?.name} />
                 </TableCell>
                 <TableCell>
                   <div className="grid justify-items-start gap-1">
-                    <StatusBadge state={state} />
+                    <StatusBadge state={state} plain />
+                    {link.privacyEnabled && (
+                      <span
+                        className="flex items-center gap-1 whitespace-nowrap text-xs text-muted-foreground"
+                        title="IP, city and user agent are not stored"
+                      >
+                        <EyeOff className="size-3.5" /> Privacy mode
+                      </span>
+                    )}
                     <StateNote link={link} state={state} />
                   </div>
                 </TableCell>
-                <TableCell className="text-right">
-                  <ClickUsage count={link.clickCount} max={link.maxClicks} className="ml-auto text-right" />
+                <TableCell
+                  className="hidden lg:table-cell"
+                  title={
+                    plural(
+                      (actions.trends[link.id] ?? []).reduce((a, b) => a + b, 0),
+                      'click'
+                    ) + ' in the last 30 days'
+                  }
+                >
+                  <Sparkline showEmpty values={actions.trends[link.id]} className="w-20" />
                 </TableCell>
-                <TableCell className="hidden whitespace-nowrap text-muted-foreground lg:table-cell">
+                <TableCell className="text-right">
+                  <Link
+                    to="/dashboard/links/$code"
+                    params={{ code: link.code }}
+                    title="All-time clicks and last 30 days of activity"
+                    className="flex items-center justify-end gap-2 hover:text-primary"
+                  >
+                    <ClickUsage count={link.clickCount} max={link.maxClicks} className="min-w-12" />
+                  </Link>
+                </TableCell>
+                <TableCell className="hidden whitespace-nowrap pl-8 text-muted-foreground lg:table-cell">
                   <LocalTime value={link.createdAt} dateOnly />
                 </TableCell>
                 {ownerOf && (
                   <TableCell className="hidden max-w-48 xl:table-cell">
-                    <div className="truncate" title={owner?.email}>{owner?.name ?? '—'}</div>
+                    <div className="truncate" title={owner?.email}>
+                      {owner?.name ?? '—'}
+                    </div>
                     {owner && (
                       <div className="truncate text-xs text-muted-foreground">
                         {owner.deactivatedAt ? 'Deactivated' : owner.email}
@@ -569,11 +757,17 @@ function LinksTable({
                   </TableCell>
                 )}
                 <TableCell className="pr-4">
-                  <div className="flex justify-end gap-0.5">
-                    <Button variant="ghost" size="icon" className="size-8 text-muted-foreground" title="Analytics" asChild>
-                      <Link to="/dashboard/links/$code" params={{ code: link.code }} aria-label={`Analytics for /${link.code}`}>
-                        <BarChart3 />
-                      </Link>
+                  <div className="flex items-center justify-end gap-0.5">
+                    <CopyLink compact code={link.code} />
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="max-lg:hidden"
+                      title="QR code"
+                      aria-label={`QR code for /${link.code}`}
+                      onClick={() => actions.qr(link)}
+                    >
+                      <QrCode />
                     </Button>
                     <RowMenu link={link} actions={actions} />
                   </div>
@@ -588,124 +782,236 @@ function LinksTable({
 }
 
 /** Short link, title, destination, flags, and tags — the parts that identify a link at a glance. */
-function LinkIdentity({ link, actions }: { link: LinkRow; actions: RowActions }) {
+function LinkIdentity({ link, actions, owner }: { link: LinkRow; actions: RowActions; owner?: string }) {
   return (
-    <div className="grid min-w-0 gap-1">
-      <div className="flex min-w-0 items-center gap-2">
-        <button
-          type="button"
-          onClick={() => actions.open(link)}
-          className="cursor-pointer truncate rounded-sm font-mono text-sm font-semibold hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-          title={actions.edit ? 'Open and edit this link' : 'View link details'}
-        >
-          /{link.code}
-        </button>
-        {link.passwordProtected && (
-          <span title="Password protected" className="shrink-0 text-muted-foreground">
-            <Lock className="size-3.5" /><span className="sr-only">Password protected</span>
-          </span>
-        )}
-        {link.privacyEnabled && (
-          <span title="Privacy mode: visitor details aren't stored" className="shrink-0 text-muted-foreground">
-            <EyeOff className="size-3.5" /><span className="sr-only">Privacy mode</span>
-          </span>
-        )}
-        <button
-          type="button"
-          onClick={() => actions.copy(link)}
-          className="shrink-0 cursor-pointer rounded-sm p-0.5 text-muted-foreground transition hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring md:opacity-0 md:group-hover:opacity-100"
-          title="Copy short link"
-          aria-label={`Copy short link /${link.code}`}
-        >
-          <Copy className="size-3.5" />
-        </button>
-        {link.title && <span className="hidden truncate text-sm text-muted-foreground lg:inline">{link.title}</span>}
+    <div className="flex min-w-0 items-start gap-3">
+      <div className="hidden pt-1 md:block">
+        <SiteIcon url={link.url} />
       </div>
-      {link.title && <div className="truncate text-sm text-muted-foreground lg:hidden">{link.title}</div>}
-      <a
-        href={link.url}
-        target="_blank"
-        rel="noreferrer"
-        title={link.url}
-        className="flex min-w-0 items-center gap-1 text-sm text-muted-foreground hover:text-foreground hover:underline"
-      >
-        <span aria-hidden className="shrink-0 text-muted-foreground/60">↳</span>
-        <span className="truncate">{displayUrl(link.url)}</span>
-      </a>
-      {link.tags.length > 0 && (
-        <div className="mt-1 flex flex-wrap gap-1">
-          {link.tags.map((t) => (
+      <div className="grid min-w-0 flex-1 grid-cols-1 max-md:gap-0.5">
+        <div className="flex min-w-0 flex-col items-start gap-x-2 md:min-h-7 md:flex-row md:flex-wrap md:items-center">
+          <div className="flex min-w-0 max-w-full items-center gap-1 max-md:pr-10">
             <button
-              key={t}
               type="button"
-              onClick={() => actions.filterByTag(t)}
-              title={`Filter by ${t}`}
-              className="cursor-pointer rounded-md bg-secondary px-1.5 py-0.5 text-[11px] font-medium text-secondary-foreground transition-colors hover:bg-secondary/70 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+              onClick={() => actions.open(link)}
+              className="cursor-pointer truncate rounded-sm text-primary font-mono text-sm font-semibold hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+              title={actions.edit ? 'Open and edit this link' : 'View link details'}
             >
-              {t}
+              /{link.code}
             </button>
-          ))}
+            {link.passwordProtected && (
+              <span title="Password protected" className="shrink-0 text-muted-foreground">
+                <Lock className="size-3.5" />
+                <span className="sr-only">Password protected</span>
+              </span>
+            )}
+            <div className="md:hidden">
+              <CopyLink compact code={link.code} />
+            </div>
+          </div>
+          {(link.title ?? '').trim().toLowerCase() !== link.code.toLowerCase() && <InlineTitle link={link} refresh={actions.refresh} />}
         </div>
-      )}
+        <div className="flex min-w-0 items-center gap-2 md:max-lg:gap-1">
+          <a
+            href={link.url}
+            target="_blank"
+            rel="noreferrer"
+            title={link.url}
+            className="flex min-w-0 items-center gap-1 text-sm text-muted-foreground hover:text-foreground hover:underline"
+          >
+            <svg
+              aria-hidden
+              className="hidden size-4 shrink-0 text-primary/65 md:block"
+              viewBox="0 0 16 16"
+              stroke="currentColor"
+              fill="none"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M2 2h5a2 2 0 0 1 0 4H5a2.5 2.5 0 0 0 0 5h9m-3-3 3 3-3 3" />
+            </svg>
+            <span className="shrink-0 md:hidden">
+              <SiteIcon small url={link.url} />
+            </span>
+            <span className="truncate">{displayUrl(link.url)}</span>
+          </a>
+          {link.tags.length > 0 && (
+            <div className="hidden shrink-0 flex-wrap gap-1 md:flex md:max-lg:max-w-[28%] lg:max-w-[48%]">
+              {link.tags.map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() => actions.filterByTag(t)}
+                  title={`Filter by ${t}`}
+                  className="max-w-full cursor-pointer truncate rounded-md bg-secondary px-1.5 py-0.5 text-[11px] font-medium text-secondary-foreground transition-colors hover:bg-secondary/70 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                >
+                  {t}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+        {owner && <span className="truncate text-[13px] text-muted-foreground xl:hidden">by {owner}</span>}
+      </div>
     </div>
   )
 }
 
-function LinkCard({ link, selected, onToggle, actions }: {
+function LinkCard({
+  link,
+  selected,
+  onToggle,
+  actions,
+  owner,
+}: {
   link: LinkRow
   selected: boolean
   onToggle: () => void
   actions: RowActions
+  owner?: string
 }) {
   const state = linkState(link)
   return (
-    <li className={cn('group flex gap-3 p-4 transition-colors', selected && 'bg-muted/60')}>
-      <Checkbox className="mt-1" checked={selected} onChange={onToggle} aria-label={`Select /${link.code}`} />
-      <div className="grid min-w-0 flex-1 gap-3">
-        <div className="flex items-start gap-2">
+    <li className={cn('group flex gap-3 px-4 py-2 transition-colors', selected && 'bg-muted/60')}>
+      <Checkbox className="mt-3" checked={selected} onChange={onToggle} aria-label={`Select /${link.code}`} />
+      <div className="grid min-w-0 flex-1 grid-cols-1 gap-1">
+        <div className="relative">
           <div className="min-w-0 flex-1">
-            <LinkIdentity link={link} actions={actions} />
+            <LinkIdentity link={link} actions={actions} owner={owner} />
           </div>
-          <RowMenu link={link} actions={actions} />
+          <div className="absolute top-0 right-0">
+            <RowMenu mobile link={link} actions={actions} />
+          </div>
         </div>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
-          <StatusBadge state={state} />
-          <StateNote link={link} state={state} />
-          <span className="ml-auto flex items-center gap-1.5 text-muted-foreground">
-            {link.maxClicks ? <ClickUsage count={link.clickCount} max={link.maxClicks} /> : (
-              <><BarChart3 className="size-3.5" /><ClickUsage count={link.clickCount} max={null} className="text-foreground" /> clicks</>
+        {(link.privacyEnabled || link.tags.length > 0) && (
+          <div className="flex flex-wrap gap-1">
+            {link.privacyEnabled && (
+              <span
+                className="inline-flex items-center gap-1 text-xs text-muted-foreground"
+                title="IP, city and user agent are not stored"
+              >
+                <EyeOff className="size-3.5" /> Privacy mode
+              </span>
             )}
-          </span>
-        </div>
+            {link.tags.slice(0, 3).map((tag) => (
+              <button
+                key={tag}
+                type="button"
+                className="max-w-full truncate rounded bg-secondary px-1.5 py-0.5 text-xs text-secondary-foreground"
+                onClick={() => actions.filterByTag(tag)}
+              >
+                {tag}
+              </button>
+            ))}
+          </div>
+        )}
+        <details className="group/details">
+          <summary className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 py-2 text-sm text-muted-foreground">
+            <span className="flex min-w-0 flex-wrap items-center gap-x-2">
+              <StatusBadge state={state} plain />
+              <StateNote link={link} state={state} />
+            </span>
+            <span className="flex items-center gap-2">
+            <Link
+              to="/dashboard/links/$code"
+              params={{ code: link.code }}
+              className="ml-auto flex items-center gap-1 text-[13px] text-foreground hover:text-primary"
+            >
+              <BarChart3 className="size-4" />
+              <ClickUsage count={link.clickCount} max={link.maxClicks} />
+              <span className="hidden min-[380px]:inline">total</span> clicks
+            </Link>
+            <ChevronRight className="size-4 group-open/details:rotate-90" />
+            </span>
+            <span className="sr-only">Details</span>
+          </summary>
+          <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+            <LocalTime value={link.createdAt} dateOnly />
+            {link.tags.slice(3).map((tag) => (
+              <TagChip key={tag} active={false} onClick={() => actions.filterByTag(tag)}>
+                {tag}
+              </TagChip>
+            ))}
+            <ShareLink code={link.code} />
+          </div>
+        </details>
       </div>
     </li>
   )
 }
 
-function RowMenu({ link, actions }: { link: LinkRow; actions: RowActions }) {
+function RowMenu({ link, actions, mobile = false }: { link: LinkRow; actions: RowActions; mobile?: boolean }) {
+  const paused = link.status === 'paused'
+  const items = [
+    {
+      label: actions.edit ? 'Edit link' : 'View details',
+      icon: actions.edit ? Pencil : Info,
+      run: actions.edit ?? actions.open,
+    },
+    { label: 'Copy short link', icon: Copy, run: actions.copy },
+    { label: 'QR code', icon: QrCode, run: actions.qr },
+    { label: paused ? 'Resume link' : 'Pause link', icon: paused ? Play : Pause, run: actions.togglePause },
+    { label: 'Duplicate', icon: CopyPlus, run: actions.duplicate },
+    { label: 'Delete', icon: Trash2, run: actions.remove, destructive: true },
+  ]
+  const trigger = (
+    <Button
+      variant="ghost"
+      size="icon"
+      className="size-11 shrink-0 border bg-card text-foreground/80 md:size-8"
+      aria-label={`Actions for /${link.code}`}
+    >
+      <MoreHorizontal />
+    </Button>
+  )
+  const analytics = (
+    <Link to="/dashboard/links/$code" params={{ code: link.code }}>
+      <BarChart3 /> Analytics
+    </Link>
+  )
+
+  if (mobile)
+    return (
+      <Dialog>
+        <DialogTrigger asChild>{trigger}</DialogTrigger>
+        <DialogContent className="bottom-dialog max-h-[90dvh] gap-1 overflow-y-auto">
+          <DialogTitle className="truncate pr-8 pb-3 font-mono">/{link.code}</DialogTitle>
+          <DialogDescription className="sr-only">Choose a link action</DialogDescription>
+          <DialogClose asChild>
+            <Button asChild variant="ghost" className="h-11 justify-start">
+              {analytics}
+            </Button>
+          </DialogClose>
+          {items.map(
+            ({ label, icon: Icon, run, destructive }) =>
+              run && (
+                <DialogClose key={label} asChild>
+                  <Button
+                    variant="ghost"
+                    className={`h-11 justify-start ${destructive ? 'text-destructive' : ''}`}
+                    onClick={() => run(link)}
+                  >
+                    <Icon /> {label}
+                  </Button>
+                </DialogClose>
+              )
+          )}
+        </DialogContent>
+      </Dialog>
+    )
+
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon" className="size-8 shrink-0 text-muted-foreground" aria-label={`Actions for /${link.code}`}>
-          <MoreHorizontal />
-        </Button>
-      </DropdownMenuTrigger>
+      <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
       <DropdownMenuContent>
-        {actions.edit
-          ? <DropdownMenuItem onSelect={() => actions.edit!(link)}><Pencil /> Edit link</DropdownMenuItem>
-          : <DropdownMenuItem onSelect={() => actions.open(link)}><Info /> View details</DropdownMenuItem>}
-        <DropdownMenuItem asChild>
-          <Link to="/dashboard/links/$code" params={{ code: link.code }}><BarChart3 /> Analytics</Link>
-        </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => actions.copy(link)}><Copy /> Copy short link</DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => actions.qr(link)}><QrCode /> QR code</DropdownMenuItem>
-        {actions.duplicate && actions.remove && (
-          <>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem onSelect={() => actions.duplicate!(link)}><CopyPlus /> Duplicate</DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem destructive onSelect={() => actions.remove!(link)}><Trash2 /> Delete</DropdownMenuItem>
-          </>
+        <DropdownMenuItem asChild>{analytics}</DropdownMenuItem>
+        {items.map(
+          ({ label, icon: Icon, run, destructive }) =>
+            run && (
+              <DropdownMenuItem key={label} destructive={destructive} onSelect={() => run(link)}>
+                <Icon /> {label}
+              </DropdownMenuItem>
+            )
         )}
       </DropdownMenuContent>
     </DropdownMenu>
@@ -713,7 +1019,12 @@ function RowMenu({ link, actions }: { link: LinkRow; actions: RowActions }) {
 }
 
 function SortableHead({
-  label, sortKeyName, currentKey, asc, onSort, className = '',
+  label,
+  sortKeyName,
+  currentKey,
+  asc,
+  onSort,
+  className = '',
 }: {
   label: string
   sortKeyName: SortKey
@@ -730,9 +1041,9 @@ function SortableHead({
         type="button"
         onClick={() => onSort(sortKeyName)}
         className={cn(
-          'group/sort inline-flex cursor-pointer items-center gap-1 rounded-sm hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
+          'group/sort inline-flex align-middle cursor-pointer items-center gap-1 rounded-sm hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
           className.includes('text-right') && 'flex-row-reverse',
-          active && 'text-foreground',
+          active && 'text-foreground'
         )}
       >
         {label}
@@ -742,18 +1053,20 @@ function SortableHead({
   )
 }
 
-function EmptyState({ filtered, readOnly, onClear, onCreate }: {
+function EmptyState({
+  filtered,
+  readOnly,
+  onClear,
+  onCreate,
+}: {
   filtered: boolean
   readOnly: boolean
   onClear: () => void
   onCreate: () => void
 }) {
-  const Icon = filtered ? SearchX : Link2
   return (
-    <div className="grid justify-items-center gap-3 px-6 py-16 text-center">
-      <span className="grid size-11 place-items-center rounded-xl border bg-muted/50 text-muted-foreground">
-        <Icon className="size-5" />
-      </span>
+    <div className="grid justify-items-center gap-3 px-6 py-12 text-center">
+      {filtered && <SearchX aria-hidden className="size-6 text-muted-foreground" />}
       <div className="grid gap-1">
         <h2 className="font-medium">
           {filtered ? 'No links match your filters' : readOnly ? 'Nothing shared yet' : 'Create your first short link'}
@@ -763,20 +1076,28 @@ function EmptyState({ filtered, readOnly, onClear, onCreate }: {
             ? 'Try a different search, status, or tag.'
             : readOnly
               ? 'No links have been shared with this account.'
-              : 'Shorten a URL, then track every click from this dashboard.'}
+              : 'Paste a long URL in the field above and press Enter. Its clicks show up here.'}
         </p>
       </div>
       {filtered ? (
-        <Button variant="outline" size="sm" onClick={onClear}>Clear filters</Button>
-      ) : !readOnly && (
-        <Button size="sm" onClick={onCreate}><Plus /> New link</Button>
-      )}
+        <Button variant="outline" size="sm" onClick={onClear}>
+          Clear filters
+        </Button>
+      ) : null}
     </div>
   )
 }
 
 /** Floating action bar for the current selection. */
-function BulkBar({ count, readOnly, onExport, onExpire, onEdit, onDelete, onClear }: {
+function BulkBar({
+  count,
+  readOnly,
+  onExport,
+  onExpire,
+  onEdit,
+  onDelete,
+  onClear,
+}: {
   count: number
   readOnly: boolean
   onExport: () => void
@@ -795,18 +1116,41 @@ function BulkBar({ count, readOnly, onExport, onExpire, onEdit, onDelete, onClea
       >
         <span className="px-2 text-sm font-medium tabular-nums">{count} selected</span>
         <span className="mx-1 h-5 w-px bg-border" aria-hidden />
-        <Button variant="ghost" size="sm" onClick={onExport} title="Export CSV"><Download /><span className={label}>Export</span></Button>
+        <Button variant="ghost" size="sm" onClick={onExport} title="Export CSV">
+          <Download />
+          <span className={label}>Export</span>
+        </Button>
         {!readOnly && (
           <>
-            <Button variant="ghost" size="sm" onClick={onExpire} title="Expire now"><TimerOff /><span className={label}>Expire</span></Button>
-            <Button variant="ghost" size="sm" onClick={onEdit} title="Edit"><SlidersHorizontal /><span className={label}>Edit</span></Button>
-            <Button variant="ghost" size="sm" onClick={onDelete} title="Delete" className="text-destructive hover:bg-destructive/10 hover:text-destructive">
-              <Trash2 /><span className={label}>Delete</span>
+            <Button variant="ghost" size="sm" onClick={onExpire} title="Expire now">
+              <TimerOff />
+              <span className={label}>Expire</span>
+            </Button>
+            <Button variant="ghost" size="sm" onClick={onEdit} title="Edit">
+              <SlidersHorizontal />
+              <span className={label}>Edit</span>
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={onDelete}
+              title="Delete"
+              className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+            >
+              <Trash2 />
+              <span className={label}>Delete</span>
             </Button>
           </>
         )}
         <span className="mx-1 h-5 w-px bg-border" aria-hidden />
-        <Button variant="ghost" size="icon" className="size-8" onClick={onClear} aria-label="Clear selection" title="Clear selection">
+        <Button
+          variant="ghost"
+          size="icon"
+          className="size-8"
+          onClick={onClear}
+          aria-label="Clear selection"
+          title="Clear selection"
+        >
           <X />
         </Button>
       </div>

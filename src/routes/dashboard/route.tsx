@@ -1,4 +1,5 @@
-import { Link, Outlet, createFileRoute, redirect, useRouter } from '@tanstack/react-router'
+import { DashboardSkeleton } from '~/components/route-status'
+import { Link, Outlet, createFileRoute, redirect, useRouter, useRouterState } from '@tanstack/react-router'
 import { Eye, Link2, LogOut, Settings, Users } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { getBootstrap } from '~/lib/session'
@@ -12,7 +13,7 @@ import { cn } from '~/lib/utils'
 
 export const Route = createFileRoute('/dashboard')({
   beforeLoad: async ({ location }) => {
-    const { needsSetup, user } = await getBootstrap()
+    const { needsSetup, user, shortBase } = await getBootstrap()
     if (needsSetup) throw redirect({ to: '/setup' })
     if (!user) throw redirect({ to: '/login' })
     if (
@@ -21,22 +22,27 @@ export const Route = createFileRoute('/dashboard')({
     ) {
       throw redirect({ to: '/dashboard/settings' })
     }
-    return { user }
+    return { user, shortBase }
   },
   component: DashboardLayout,
+  pendingComponent: DashboardSkeleton,
+  pendingMs: 200,
 })
 
 type NavTarget = '/dashboard' | '/dashboard/users' | '/dashboard/settings'
 
-const ROLE_LABELS: Record<string, string> = { admin: 'Administrator', user: 'Member', guest: 'Guest · read-only' }
+const ROLE_LABELS: Record<string, string> = { admin: 'Administrator', user: 'Member', guest: 'Guest, read-only' }
 
 function DashboardLayout() {
   const router = useRouter()
   const { user } = Route.useRouteContext()
+  const inAnalytics = useRouterState({ select: state => state.location.pathname.startsWith('/dashboard/links/') })
   const isGuest = user.role === 'guest'
+  // Until a forced password change or 2FA enrollment is done, Settings is the only page that opens.
+  const onboarding = Boolean(user.mustChangePassword || (user.role === 'admin' && !user.twoFactorEnabled))
 
-  const nav: { to: NavTarget; label: string; icon?: LucideIcon; exact?: boolean }[] = [
-    { to: '/dashboard', label: 'Links', icon: Link2, exact: true },
+  const nav: { to: NavTarget; label: string; icon?: LucideIcon; exact?: boolean }[] = onboarding ? [] : [
+    { to: '/dashboard', label: 'Links', icon: Link2, exact: !inAnalytics },
     ...(user.role === 'admin' ? [{ to: '/dashboard/users' as const, label: 'Users', icon: Users }] : []),
     ...(!isGuest ? [{ to: '/dashboard/settings' as const, label: 'Settings', icon: Settings }] : []),
   ]
@@ -47,9 +53,9 @@ function DashboardLayout() {
   }
 
   return (
-    <div className="min-h-screen bg-muted/30 dark:bg-background">
+    <div className="min-h-screen bg-muted dark:bg-background">
       <header className="sticky top-0 z-40 border-b bg-background/85 backdrop-blur-md">
-        <div className="mx-auto flex h-14 max-w-7xl items-center gap-2 px-4 sm:px-6">
+        <div className="mx-auto flex h-14 max-w-6xl items-center gap-2 px-4 sm:px-6">
           <Link to="/dashboard" className="mr-4 flex items-center gap-2 rounded-md font-semibold tracking-tight">
             <BrandMark className="size-7" />
             Linkify
@@ -61,7 +67,7 @@ function DashboardLayout() {
                 key={to}
                 to={to}
                 activeOptions={{ exact }}
-                className="flex h-8 items-center gap-1.5 rounded-md px-3 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground data-[status=active]:bg-accent data-[status=active]:text-foreground"
+                className="flex h-8 items-center gap-1.5 rounded-md px-3 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground data-[status=active]:bg-accent data-[status=active]:text-primary"
               >
                 {Icon && <Icon className="size-4" />}
                 {label}
@@ -103,8 +109,8 @@ function DashboardLayout() {
           </div>
         </div>
 
-        {nav.length > 1 && (
-          <nav aria-label="Main" className="scrollbar-none mx-auto flex max-w-7xl gap-4 overflow-x-auto px-4 md:hidden">
+        {nav.length > 0 && (
+          <nav aria-label="Main" className="scrollbar-none mx-auto flex max-w-6xl gap-4 overflow-x-auto px-4 md:hidden">
             {nav.map(({ to, label, exact }) => (
               <Link
                 key={to}
@@ -112,7 +118,7 @@ function DashboardLayout() {
                 activeOptions={{ exact }}
                 className={cn(
                   '-mb-px whitespace-nowrap border-b-2 border-transparent py-2.5 text-sm font-medium text-muted-foreground transition-colors',
-                  'hover:text-foreground data-[status=active]:border-foreground data-[status=active]:text-foreground',
+                  'hover:text-foreground data-[status=active]:border-foreground data-[status=active]:text-primary',
                 )}
               >
                 {label}
@@ -121,7 +127,7 @@ function DashboardLayout() {
           </nav>
         )}
       </header>
-      <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-8">
+      <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
         <Outlet />
       </main>
     </div>
