@@ -51,7 +51,9 @@ export const Route = createFileRoute('/dashboard/links/$code')({
   pendingComponent: DashboardSkeleton,
   pendingMs: 200,
   component: AnalyticsPage,
-  notFoundComponent: () => <NotFound title="Link not found" text="It doesn’t exist, or it belongs to someone whose links you can’t see." />,
+  notFoundComponent: () => (
+    <NotFound title="Link not found" text="It doesn’t exist, or it belongs to someone whose links you can’t see." />
+  ),
   errorComponent: RouteError,
 })
 
@@ -71,7 +73,7 @@ function AnalyticsPage() {
   const { code } = Route.useParams()
   const [deleting, setDeleting] = useState(false)
   const [tab, setTab] = useState('overview')
-  const [compare, setCompare] = useState(false)
+  const [compareRequested, setCompare] = useState(false)
   const generation = useRef(0)
   const [days, setDays] = useState(30)
   const [data, setData] = useState(initial.stats)
@@ -92,6 +94,7 @@ function AnalyticsPage() {
   const state = linkState(link)
 
   const previous = series.reduce((sum, p) => sum + p.previous, 0)
+  const compare = compareRequested && previous > 0
   const delta = previous ? Math.round(((total - previous) / previous) * 100) : null
 
   async function changeRange(d: number) {
@@ -125,7 +128,7 @@ function AnalyticsPage() {
     rows.map((r) => ({ label: label(r.name), count: r.count }))
 
   return (
-    <div className="grid grid-cols-1 gap-4">
+    <div className="grid grid-cols-1 gap-6">
       <Link
         to="/dashboard"
         className="inline-flex w-fit items-center gap-1.5 rounded-sm text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
@@ -135,8 +138,8 @@ function AnalyticsPage() {
 
       <header className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
         <div className="grid min-w-0 gap-2">
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <h1 className="truncate font-mono text-2xl font-semibold tracking-tight">/{link.code}</h1>
+          <div className="flex min-w-0 flex-wrap items-baseline gap-2">
+            <h1 className="truncate font-mono text-3xl font-medium tracking-tight">/{link.code}</h1>
             <StatusBadge state={state} plain />
             {link.passwordProtected && (
               <Badge variant="outline" className="gap-1 rounded-full font-medium text-muted-foreground">
@@ -163,6 +166,10 @@ function AnalyticsPage() {
             <span className="truncate">{displayUrl(link.url)}</span>
             <ExternalLink className="size-3 shrink-0" />
           </a>
+          <p className="text-xs text-muted-foreground">
+            Created <LocalTime value={link.createdAt} dateOnly />
+            {link.clickCount !== total && <> · {link.clickCount.toLocaleString('en-US')} all-time clicks</>}
+          </p>
         </div>
         <div className="flex shrink-0 flex-wrap gap-2 max-sm:[&_button]:h-10 max-sm:[&_button]:min-w-0 max-sm:[&_button]:px-2">
           <CopyLink primary code={link.code} />
@@ -191,20 +198,22 @@ function AnalyticsPage() {
           className="flex w-full gap-5 max-sm:border-b sm:w-auto sm:flex-1 sm:gap-8"
         >
           {Object.entries({ overview: 'Overview', log: 'Click log', settings: 'Details' }).map(([key, title]) => (
-            <button
+            <Button
+              variant="ghost"
+              size="content"
               key={key}
               aria-pressed={tab === key}
               onClick={() => setTab(key)}
-              className="-mb-px flex-1 sm:flex-none cursor-pointer border-b-2 border-transparent py-2.5 text-sm font-medium whitespace-nowrap text-muted-foreground hover:text-foreground aria-pressed:border-primary aria-pressed:text-primary"
+              className="-mb-px flex-1 sm:flex-none rounded-none cursor-pointer border-0 border-b-2 border-transparent py-2.5 text-sm font-medium whitespace-nowrap text-muted-foreground hover:text-foreground aria-pressed:border-b-primary aria-pressed:text-primary"
             >
               {title}
-            </button>
+            </Button>
           ))}
         </div>
         {tab === 'overview' && (
           <Segmented
             label="Date range"
-            className="max-sm:w-full sm:mb-1 sm:border-transparent sm:bg-transparent"
+            className="max-sm:w-full sm:mb-1"
             value={days}
             onChange={changeRange}
             options={RANGES.map((r) => ({ value: r.days, label: r.label }))}
@@ -213,53 +222,53 @@ function AnalyticsPage() {
       </div>
       {tab === 'overview' && (
         <div aria-busy={loading} className={cn('grid grid-cols-1 gap-4 transition-opacity', loading && 'opacity-60')}>
-          <section aria-label="Clicks over time" className="min-w-0 rounded-2xl border bg-card px-4 py-5 sm:px-7 sm:py-6">
+          <section
+            aria-label="Clicks over time"
+            className="min-w-0 rounded-2xl border bg-card px-4 py-5 sm:px-7 sm:py-6"
+          >
             <h2 className="sr-only">Clicks over time</h2>
             <div className="mb-4 flex flex-wrap items-start gap-x-6 gap-y-2 max-sm:justify-between sm:gap-x-12">
               <div className="grid gap-1">
-                <LegendDot color="var(--primary)" label={`Clicks, last ${days} days`} />
+                <LegendDot color="var(--brand-ink)" label={`Clicks, last ${days} days`} />
                 <b className="text-3xl font-semibold tracking-tight tabular-nums sm:text-4xl">
                   {total.toLocaleString('en-US')}
                 </b>
                 <span className="text-sm text-muted-foreground">
-                {delta === null ? (
-                  'No clicks in the previous period'
-                ) : (
-                  <>
-                    <b
-                      className={cn(
-                        'font-semibold',
-                        previous >= 100 && delta >= 10
-                          ? 'text-chart-1'
-                          : previous >= 100 && delta <= -10
-                            ? 'text-destructive'
-                            : 'text-foreground'
-                      )}
-                    >
-                      {delta > 0 ? '↑ ' : delta < 0 ? '↓ ' : ''}
-                      {Math.abs(delta)}%
-                    </b>{' '}
-                    vs previous {days} days
-                  </>
-                )}
-              </span>
+                  {delta !== null && (
+                    <>
+                      <b
+                        className={cn(
+                          'font-semibold',
+                          previous >= 100 && delta >= 10
+                            ? 'text-brand-ink'
+                            : previous >= 100 && delta <= -10
+                              ? 'text-destructive'
+                              : 'text-foreground',
+                        )}
+                      >
+                        {delta > 0 ? '↑ ' : delta < 0 ? '↓ ' : ''}
+                        {Math.abs(delta)}%
+                      </b>{' '}
+                      vs previous {days} days
+                    </>
+                  )}
+                </span>
               </div>
               <div className="grid gap-1">
-                <span className="text-sm text-muted-foreground">Unique visitors</span>
-                <b className="text-3xl font-semibold tracking-tight tabular-nums sm:text-4xl">
+                <span className="text-sm font-medium">Unique visitors</span>
+                <b className="text-2xl font-semibold tracking-tight tabular-nums sm:text-3xl">
                   {uniqueVisitors.toLocaleString('en-US')}
                 </b>
               </div>
             </div>
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
-              <span>
-                {link.clickCount.toLocaleString('en-US')} all-time clicks since <LocalTime value={link.createdAt} dateOnly />
-              </span>
-              <label className="flex cursor-pointer items-center gap-2">
-                <Checkbox checked={compare} onChange={() => setCompare(!compare)} />
-                Show previous period
-                {compare && <span className="w-5 border-t-2 border-dashed" />}
-              </label>
+            <div className="mb-4 flex flex-wrap items-center justify-end gap-2 text-sm text-muted-foreground empty:hidden">
+              {previous > 0 && (
+                <label className="flex cursor-pointer items-center gap-2">
+                  <Checkbox checked={compare} onCheckedChange={() => setCompare(!compare)} />
+                  Show previous period
+                  {compare && <span className="w-5 border-t-2 border-dashed" />}
+                </label>
+              )}
             </div>
             {series.every((p) => p.count === 0 && (!compare || !p.previous)) ? (
               <Empty text="No clicks yet. Share the link or choose a longer range." />
@@ -275,11 +284,15 @@ function AnalyticsPage() {
                   Bot clicks <b>{bots.toLocaleString('en-US')}</b> ({percentLabel(bots, total)})
                 </span>
               </div>
-
             </div>
           </section>
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1.65fr_1fr]">
-            <BarListCard title="Countries" total={total} countries={byCountry} rows={labelled(byCountry, countryLabel)} />
+            <BarListCard
+              title="Countries"
+              total={total}
+              countries={byCountry}
+              rows={labelled(byCountry, countryLabel)}
+            />
             <BarListCard title="Referrers" total={total} rows={labelled(byReferrer, referrerLabel)} />
           </div>
           <details className="group">
@@ -392,16 +405,21 @@ function BarListCard({
       title={title}
       actions={
         rows.length > 6 && (
-          <button
+          <Button
+            variant="link"
+            size="content"
             className="cursor-pointer text-sm text-primary hover:underline"
             aria-expanded={expanded}
             onClick={() => setExpanded(!expanded)}
           >
             {expanded ? 'Show top six' : `See all ${rows.length}`}
-          </button>
+          </Button>
         )
       }
-      bodyClassName={cn('p-3', countries?.some((row) => row.name) && 'grid items-center gap-2 sm:grid-cols-[1fr_1.08fr]')}
+      bodyClassName={cn(
+        'p-3',
+        countries?.some((row) => row.name) && 'grid items-center gap-2 sm:grid-cols-[1fr_1.08fr]',
+      )}
     >
       {countries?.some((row) => row.name) && (
         <ClientOnly fallback={<div className="aspect-[1.5] rounded-lg bg-muted" />}>
@@ -517,7 +535,7 @@ function ClickLog({ code, countries }: { code: string; countries: NamedCount[] }
           <label className="flex h-9 items-center gap-2 rounded-md border bg-background px-3 text-sm shadow-xs">
             <Checkbox
               checked={filter.humansOnly ?? false}
-              onChange={(e) => applyFilter({ ...filter, humansOnly: e.target.checked || undefined })}
+              onCheckedChange={(checked) => applyFilter({ ...filter, humansOnly: checked === true || undefined })}
             />
             Humans only
           </label>

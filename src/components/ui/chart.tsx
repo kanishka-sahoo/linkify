@@ -9,7 +9,15 @@ type Series = ReturnType<typeof compareDays>
 type Metric = 'count' | 'previous'
 
 /** One shared UTC time scale. Native range input supplies keyboard and screen-reader navigation. */
-export function TrafficChart({ series, compare, changedDays = [] }: { series: Series; compare: boolean; changedDays?: string[] }) {
+export function TrafficChart({
+  series,
+  compare,
+  changedDays = [],
+}: {
+  series: Series
+  compare: boolean
+  changedDays?: string[]
+}) {
   const [cursor, setCursor] = useState<number | null>(null)
   const slider = useRef<HTMLInputElement>(null)
   useEffect(() => {
@@ -21,10 +29,12 @@ export function TrafficChart({ series, compare, changedDays = [] }: { series: Se
   }, [])
   const last = series.length - 1
   const peak = Math.max(1, ...series.map((p) => Math.max(p.count, compare ? p.previous : 0)))
-  const scale = Math.max(1, 0.5 * 10 ** Math.floor(Math.log10(peak / 4)))
-  const step = Math.max(1, Math.ceil(peak / (4 * scale)) * scale)
+  // Choose round integer ticks and avoid a mostly empty plot for low counts.
+  const scale = 10 ** Math.floor(Math.log10(peak / 4))
+  const step = Math.max(1, Math.ceil(([1, 2, 2.5, 5, 10].find((n) => n * scale >= peak / 4) ?? 10) * scale))
+  const intervals = Math.ceil(peak / step)
   const x = (index: number) => (index / Math.max(1, last)) * 100
-  const y = (value: number) => 100 - (value / (4 * step)) * 100
+  const y = (value: number) => 100 - (value / (intervals * step)) * 100
   const points = (key: Metric) => series.map((p, i) => `${x(i)},${y(p[key])}`).join(' ')
   const clicks = points('count')
   const index = Math.min(cursor ?? last, last)
@@ -42,16 +52,28 @@ export function TrafficChart({ series, compare, changedDays = [] }: { series: Se
           if (e.pointerType === 'mouse') setCursor(null)
         }}
       >
-        {[0, 1, 2, 3, 4].map((tick) => (
-          <div key={tick} className="absolute inset-x-0 border-t border-dashed" style={{ bottom: tick * 25 + '%' }}>
+        {Array.from({ length: intervals + 1 }, (_, tick) => (
+          <div
+            key={tick}
+            className="absolute inset-x-0 border-t border-dashed"
+            style={{ bottom: (tick / intervals) * 100 + '%' }}
+          >
             <span className="absolute right-full -translate-y-1/2 pr-3 tabular-nums">
               {axisNumber.format(tick * step)}
             </span>
           </div>
         ))}
-        {series.map((point, i) => changedDays.includes(point.day) && (
-          <span key={point.day} aria-hidden className="absolute inset-y-0 border-l border-dashed border-amber-500" style={{ left: x(i) + '%' }} />
-        ))}
+        {series.map(
+          (point, i) =>
+            changedDays.includes(point.day) && (
+              <span
+                key={point.day}
+                aria-hidden
+                className="absolute inset-y-0 border-l border-dashed border-amber-500"
+                style={{ left: x(i) + '%' }}
+              />
+            ),
+        )}
         <svg
           aria-hidden
           className="absolute inset-0 size-full overflow-visible"
@@ -60,7 +82,7 @@ export function TrafficChart({ series, compare, changedDays = [] }: { series: Se
           fill="none"
           strokeLinejoin="round"
         >
-          <polygon points={`0,100 ${clicks} 100,100`} fill="var(--primary)" opacity=".055" />
+          <polygon points={`0,100 ${clicks} 100,100`} fill="var(--brand-ink)" opacity=".055" />
           {compare && (
             <polyline
               vectorEffect="non-scaling-stroke"
@@ -71,7 +93,7 @@ export function TrafficChart({ series, compare, changedDays = [] }: { series: Se
               points={points('previous')}
             />
           )}
-          <polyline vectorEffect="non-scaling-stroke" stroke="var(--primary)" strokeWidth="2" points={clicks} />
+          <polyline vectorEffect="non-scaling-stroke" stroke="var(--brand-ink)" strokeWidth="2" points={clicks} />
         </svg>
         {[2, 6].map((divisions) => (
           <div
@@ -80,7 +102,7 @@ export function TrafficChart({ series, compare, changedDays = [] }: { series: Se
             className={divisions === 2 ? '@min-[32rem]:hidden' : 'hidden @min-[32rem]:block'}
           >
             {Array.from({ length: divisions + 1 }, (_, i) => {
-              const tick = Math.round(i * last / divisions)
+              const tick = Math.round((i * last) / divisions)
               return (
                 <span
                   key={i}
@@ -112,7 +134,7 @@ export function TrafficChart({ series, compare, changedDays = [] }: { series: Se
             if (e.pointerType === 'touch') {
               e.currentTarget.focus({ preventScroll: true })
               const rect = e.currentTarget.getBoundingClientRect()
-              setCursor(Math.round((e.clientX - rect.left) / rect.width * last))
+              setCursor(Math.round(((e.clientX - rect.left) / rect.width) * last))
             }
           }}
           onPointerCancel={() => setCursor(null)}
@@ -124,11 +146,11 @@ export function TrafficChart({ series, compare, changedDays = [] }: { series: Se
         {cursor !== null && (
           <>
             <span
-              className="pointer-events-none absolute inset-y-0 border-l border-primary/60"
+              className="pointer-events-none absolute inset-y-0 border-l border-brand-ink/60"
               style={{ left: x(index) + '%' }}
             >
               <span
-                className="absolute size-3 -translate-1/2 rounded-full border-2 border-card bg-primary group-has-[:focus-visible]/plot:ring-2 group-has-[:focus-visible]/plot:ring-primary"
+                className="absolute size-3 -translate-1/2 rounded-full border-2 border-card bg-brand-ink group-has-[:focus-visible]/plot:ring-2 group-has-[:focus-visible]/plot:ring-primary"
                 style={{ top: y(current.count) + '%' }}
               />
             </span>
@@ -143,7 +165,7 @@ export function TrafficChart({ series, compare, changedDays = [] }: { series: Se
               {changedDays.includes(current.day) && <span>Link updated</span>}
               <b>{fullDate.format(new Date(current.day))}</b>
               <span className="flex items-center gap-2">
-                <i className="size-2 rounded-full bg-primary" />
+                <i className="size-2 rounded-full bg-brand-ink" />
                 {current.count.toLocaleString('en-US')} clicks
               </span>
               <span>{current.unique.toLocaleString('en-US')} unique visitors</span>

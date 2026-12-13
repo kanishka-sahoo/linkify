@@ -1,10 +1,14 @@
 # Operations and programmable links
 
-Use PostgreSQL 15 or newer. Apply all migrations through [0019](../drizzle/0019_studio.sql) with `npm run db:migrate` before deploying the new build. Every redirect server must understand conditional routes. Back up the database first. Keep using the normal shortening screen if you only need a personal link.
+Use PostgreSQL 15 or newer. Apply all migrations through [0021](../drizzle/0021_tool_jobs.sql) with `npm run db:migrate` before deploying the new build. Every redirect server must understand conditional routes. Back up the database first. Keep using the normal shortening screen if you only need a personal link.
 
 ## Preview a change
 
-Open **More → Operations** in the selected workspace. Choose a link you can edit. For large directories, use search or pagination on Links first. Enter a destination or an ordered JSON rule list. **Stage and add another** collects up to 100 links. **Simulate** evaluates a hypothetical authorized visit without fetching a destination, reserving a click or persisting a draft. Password prompts, expiry, scheduling, caps and current backup state take precedence. An actual visitor must still pass access checks.
+Choose the workspace, then open **Tools → Operations → Routing & change sets**. Select a link you can edit. To start from a personal link, use **Links → ⋯ → History and monitoring → Routing, drafts & automation**.
+
+The personal Links list starts with 12 rows and searches all links in the current personal view. **Show more links** expands to 50 and then adds up to 50 more at a time. Workspace directories have their own pagination.
+
+Enter a destination or an ordered JSON rule list. **Stage and add another** collects up to 100 links. **Simulate** evaluates a hypothetical authorized visit without fetching a destination, reserving a click or persisting a draft. Password prompts, expiry, scheduling, caps and current backup state take precedence. An actual visitor must still pass access checks.
 
 Rules combine conditions with AND. The first matching rule wins. Use lower-case device names, primary language, two-letter country, UTC instants (inclusive `after`, exclusive `before`) or `unknown`. An empty list selects the default. The simulator rejects shadowed rules. Country comes from `x-vercel-ip-country`. Set `ROUTING_RETURNING=on` only with a trusted proxy that strips incoming routing headers and supplies `x-linkify-consented: yes` and `x-linkify-returning` from an explicitly consented source. Privacy mode suppresses returning status. Routing conditions never authorize access.
 
@@ -20,7 +24,7 @@ Enable monitoring on the link and schedule [the runner](workspaces.md). Host cha
 
 People & teams supports name, exact email, role, team and suspension filters. Pages contain 100 members or links. Team rosters reflect the current member page. Owners can create link roles combining `open,view,edit,stats`. Grant them from the link inspector. A member can request a known code without receiving destination details. Managers can approve 30 days of open access, deny or confirm existing grants. Use the inspector for revocation. Administration exports omit raw IPs, user agents and metadata.
 
-Preview a CSV in Operations. The header must be `email,action,role`. Use an existing account email, `invite` or `role`, and `member` or `guest`. Up to 10,000 rows fit within the 1.5 MB request limit. The first row per email wins. Changing someone to guest removes direct grants, teams and workspace credentials. The importer skips administrators for role changes, the operator, service users and SCIM identities. Start a reviewed job and run 25 rows at a time manually or use the scheduled runner. Pause, resume or cancel between transactions. A suspended or demoted operator blocks future batches. Removing membership clears the operator's jobs. Results contain sensitive seven-day invitation tokens. Deliver each privately. Keep `BETTER_AUTH_SECRET` stable until invitations expire.
+Preview a CSV in **Tools → Operations → Bulk membership**. The header must be `email,action,role`. Use an existing account email, `invite` or `role`, and `member` or `guest`. Up to 10,000 rows fit within the 1.5 MB request limit. The first row per email wins. Changing someone to guest removes direct grants, teams and workspace credentials. The importer skips administrators for role changes, the operator, service users and SCIM identities. Start a reviewed job and run 25 rows at a time manually or use the scheduled runner. Pause, resume or cancel between transactions. A suspended or demoted operator blocks future batches. Removing membership clears the operator's jobs. Results contain sensitive seven-day invitation tokens. Deliver each privately. Keep `BETTER_AUTH_SECRET` stable until invitations expire.
 
 ## Links as Code
 

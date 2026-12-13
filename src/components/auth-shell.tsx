@@ -1,3 +1,6 @@
+import { useState } from 'react'
+import { Globe2, Link2, RotateCw } from 'lucide-react'
+import { Button } from './ui/button'
 import { Link } from '@tanstack/react-router'
 import { FOLD_PATH } from '~/lib/brand'
 import type { ReactNode } from 'react'
@@ -6,8 +9,17 @@ import { cn } from '~/lib/utils'
 
 export function BrandMark({ className = 'size-8' }: { className?: string }) {
   return (
-    <span className={`grid shrink-0 place-items-center rounded-lg bg-[#304ccc] text-white shadow-sm ${className}`}>
-      <svg aria-hidden viewBox="0 0 24 24" className="size-[80%]" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
+    <span className={`grid shrink-0 place-items-center rounded-lg bg-brand text-white shadow-sm ${className}`}>
+      <svg
+        aria-hidden
+        viewBox="0 0 24 24"
+        className="size-[80%]"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2.6"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
         <path d={FOLD_PATH} />
       </svg>
     </span>
@@ -31,31 +43,44 @@ export function hostOf(base: string | undefined) {
  */
 export function AuthShell({ children, aside }: { children: ReactNode; aside?: ReactNode }) {
   return (
-    <div className={cn('min-h-dvh', aside ? 'bg-background lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]' : 'bg-muted dark:bg-background')}>
-      <div className="flex min-h-dvh flex-col">
-        <header className="flex h-16 items-center justify-between px-5 sm:px-10">
-          <Link to="/" className="flex items-center gap-2 rounded-md font-semibold tracking-tight">
-            <BrandMark className="size-7" />
+    <div
+      className={cn(
+        'min-h-dvh',
+        aside ? 'bg-background lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]' : 'bg-muted dark:bg-background',
+      )}
+    >
+      <div className="flex min-h-dvh min-w-0 flex-col">
+        <header className="flex h-20 items-center justify-between px-5 sm:px-10">
+          <Link to="/" className="flex items-center gap-2 rounded-md text-xl font-bold tracking-tight">
+            <BrandMark className="size-8" />
             Linkify
           </Link>
-          <ThemeToggle />
+          <div className={aside ? 'lg:absolute lg:right-10 lg:top-10 lg:z-10 lg:rounded-lg lg:bg-card' : undefined}>
+            <ThemeToggle />
+          </div>
         </header>
         <main
           className={cn(
             'flex flex-1 px-5 pb-16 pt-6 sm:px-10',
-            aside ? 'items-start pt-10 sm:items-center sm:pt-6 lg:justify-center' : 'items-start justify-center pt-10 sm:items-center sm:pt-6',
+            aside ? 'items-center justify-center' : 'items-start justify-center pt-10 sm:items-center sm:pt-6',
           )}
         >
           {children}
         </main>
       </div>
-      {aside && <div className="hidden p-3 lg:block">{aside}</div>}
+      {aside && <div className="hidden min-w-0 p-4 lg:block">{aside}</div>}
     </div>
   )
 }
 
 /** Title, one line of context, then the form. No card: the page itself is the surface. */
-export function AuthCard({ title, description, children, footer, boxed }: {
+export function AuthCard({
+  title,
+  description,
+  children,
+  footer,
+  boxed,
+}: {
   /** Sit on a card, for pages without the side panel. */
   boxed?: boolean
   title: ReactNode
@@ -64,9 +89,16 @@ export function AuthCard({ title, description, children, footer, boxed }: {
   footer?: ReactNode
 }) {
   return (
-    <div className={cn('w-full', boxed ? 'max-w-md rounded-2xl border bg-card p-6 sm:p-8' : 'max-w-sm')}>
+    <div
+      className={cn(
+        'min-w-0 w-full [overflow-wrap:anywhere]',
+        boxed ? 'max-w-md rounded-2xl border bg-card p-6 sm:p-8' : 'max-w-sm',
+      )}
+    >
       <div className="mb-8 grid gap-2">
-        <h1 className="text-balance text-[clamp(1.75rem,2.4vw,2.25rem)] font-semibold leading-tight tracking-tight">{title}</h1>
+        <h1 className="text-balance text-[clamp(1.75rem,2.4vw,2.25rem)] font-semibold leading-tight tracking-tight">
+          {title}
+        </h1>
         <p className="text-pretty text-muted-foreground">{description}</p>
       </div>
       {children}
@@ -75,90 +107,93 @@ export function AuthCard({ title, description, children, footer, boxed }: {
   )
 }
 
-/** The brand fold, drawn once on load: across, back, and down onto the short link below it. One shape everywhere. */
-function FoldArrow({ className }: { className?: string }) {
+const examples = [
+  ['example.com/blog/spring-collection?utm_source=newsletter&utm_campaign=launch', 'launch'],
+  ['docs.google.com/document/d/1Xr9kQ2v/edit?usp=sharing', 'q3-plan'],
+  ['notion.so/studio/Team-handbook-8f2c41aa09', 'handbook'],
+] as const
+
+/** Nested strokes follow the two turns of the mark, converging at the destination. */
+function FoldTrace() {
   return (
-    <svg
-      aria-hidden
-      viewBox="0 0 400 150"
-      preserveAspectRatio="xMinYMid meet"
-      className={cn('fold-draw -my-1 w-full shrink-0 text-white/75', className)}
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="4"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <path pathLength={1} d="M8 6H300a50 50 0 0 1 0 100H44a32 32 0 0 0-32 32v6m-12-12 12 12 12-12" />
+    <svg aria-hidden className="fold-draw w-full" viewBox="0 0 480 216" fill="none" strokeLinecap="round">
+      {Array.from({ length: 17 }, (_, i) => {
+        const d = (i - 8) * 3
+        return (
+          <path
+            key={i}
+            pathLength={1}
+            style={{ animationDelay: i * 18 + 'ms' }}
+            stroke={i === 8 ? 'white' : 'currentColor'}
+            strokeWidth={i === 8 ? 3 : 1.4}
+            d={`M30 15 C120 15 200 ${15 + d / 2} 373 ${15 + d / 2}
+                C${448 + d} ${15 + d / 2} ${448 + d} ${104 - d} 373 ${104 - d}
+                H106 C${31 - d} ${104 - d} ${31 - d} ${193 + d / 2} 106 ${193 + d / 2}
+                S310 193 448 193`}
+          />
+        )
+      })}
+      <circle cx="30" cy="15" r="6" fill="white" />
+      <path className="fold-land" d="m435 180 13 13-13 13" stroke="white" strokeWidth="4" strokeLinejoin="round" />
     </svg>
   )
 }
 
-const LONG_URL = 'https://example.com/blog/2026/spring-launch-announcement?utm_source=newsletter&utm_medium=email&utm_campaign=launch'
-
-/**
- * The product in one picture: a long address folds down into a short link on
- * this deployment's own host. The fold draws once on load.
- */
-export function FoldPanel({ host, compact = false, className }: { host: string | null; compact?: boolean; className?: string }) {
-  const domain = host ?? 'your-domain.com'
+export function FoldPanel({
+  host,
+  compact,
+  className,
+  initial = 0,
+}: {
+  host: string | null
+  compact?: boolean
+  className?: string
+  initial?: number
+}) {
+  const [index, setIndex] = useState(initial)
+  const [url, slug] = examples[index]
   return (
     <figure
-      aria-label={`A long web address shortened to ${domain}/launch`}
       className={cn(
-        'flex h-full flex-col justify-center gap-3 overflow-hidden rounded-[1.75rem] bg-[#304ccc] text-white dark:bg-[#233580]',
-        compact ? 'gap-5 p-6' : 'min-h-[22rem] p-8 sm:p-12',
+        'fold-panel relative flex h-full flex-col items-center justify-center overflow-hidden text-white',
+        compact ? 'rounded-xl p-5' : 'rounded-3xl p-[9%]',
         className,
       )}
+      aria-label="Example of a shortened link"
     >
-      <p aria-hidden className={cn('max-w-md break-words font-mono leading-relaxed text-white/85', compact ? 'text-[13px]' : 'text-[15px]')}>
-        {LONG_URL.split(/(?<=\/)|(?=[?&])/).map((part, i) => <span key={i}>{i > 0 && <wbr />}{part}</span>)}
-      </p>
-      <FoldArrow className={compact ? 'h-24' : 'h-[clamp(8rem,26vh,15rem)]'} />
-      <figcaption className="fold-land grid gap-2">
-        <span className={cn('break-words font-semibold leading-none tracking-tight', compact ? 'text-[clamp(1.25rem,6vw,1.75rem)]' : 'text-4xl sm:text-5xl')}>
-          {domain}<wbr />/launch
-        </span>
-      </figcaption>
+      <div className="relative grid w-full max-w-xl gap-4">
+        <div key={index} className="grid min-w-0 gap-4">
+          <div className="flex items-start gap-3 rounded-xl border border-white/25 bg-white/10 p-4">
+            <Globe2 aria-hidden className="mt-0.5 size-5 shrink-0" />
+            <span className="min-h-[3lh] font-mono text-sm leading-relaxed [overflow-wrap:anywhere]">{url}</span>
+          </div>
+          <FoldTrace />
+          <figcaption
+            aria-live="polite"
+            className="fold-land flex items-center gap-3 rounded-xl bg-white p-4 text-brand shadow-xl sm:p-5"
+          >
+            <Link2 aria-hidden className="size-7 shrink-0 -rotate-45" />
+            <span className="text-[clamp(1rem,2vw,2rem)] font-semibold tracking-tight [overflow-wrap:anywhere]">
+              {host ?? 'your-domain.com'}/{slug}
+            </span>
+          </figcaption>
+        </div>
+        <Button
+          type="button"
+          className="example-button justify-self-end"
+          variant="ghost"
+          onClick={() => setIndex((index + 1) % examples.length)}
+        >
+          <RotateCw data-icon="inline-start" /> Next example
+        </Button>
+      </div>
     </figure>
   )
 }
 
-const SIGN_IN_EXAMPLE = { long: 'docs.google.com/document/d/1Xr9kQ2v/edit?usp=sharing', slug: 'q3-plan' }
-
-/** Sign-in aside: a different example from the landing page, folding down to this host. */
 export function SignInPanel({ host }: { host: string | null }) {
-  const domain = host ?? 'your-domain.com'
-  const lead = SIGN_IN_EXAMPLE
-  return (
-    <section
-      aria-label="Example short links"
-      className="flex h-full flex-col justify-center gap-10 rounded-[1.75rem] bg-[#304ccc] p-8 text-white sm:p-12 dark:bg-[#233580]"
-    >
-      <div className="grid gap-3">
-        <p className="break-words font-mono text-sm text-white/85">{lead.long}</p>
-        <FoldArrow className="h-[clamp(7rem,18vh,10rem)]" />
-        <p className="fold-land break-words text-[1.75rem] font-semibold leading-tight tracking-tight">{domain}<wbr />/{lead.slug}</p>
-      </div>
-    </section>
-  )
+  return <FoldPanel host={host} initial={1} />
 }
-
-/** Setup aside: the one deployment fact that matters before the first link is shared. */
 export function HostPanel({ host }: { host: string | null }) {
-  return (
-    <section
-      aria-label="Your short link domain"
-      className="flex h-full flex-col justify-center gap-6 rounded-[1.75rem] bg-[#304ccc] p-8 text-white sm:p-12 dark:bg-[#233580]"
-    >
-      <p className="text-white/80">Every link you make will start with your domain</p>
-      <p aria-hidden className="max-w-md break-words font-mono text-[15px] leading-relaxed text-white/85">
-        notion.so/<wbr />studio/<wbr />Team-handbook-8f2c41aa09
-      </p>
-      <FoldArrow className="h-[clamp(8rem,26vh,15rem)]" />
-      <p className="break-words text-[clamp(2rem,3.2vw,3rem)] font-semibold leading-none tracking-tight">
-        <span className="whitespace-nowrap">{host ?? 'your-domain.com'}<span>/handbook</span></span>
-      </p>
-    </section>
-  )
+  return <FoldPanel host={host} initial={2} />
 }

@@ -8,10 +8,12 @@ Migration [0017](../drizzle/0017_workspace_growth.sql) preserves existing member
 
 ## Choose what you need
 
+The workspace switcher sits next to the Linkify logo. **Links** and **Tools** follow the selected workspace. **Account** opens your own settings and any installation controls your role allows. On a phone, use the avatar to open this menu.
+
 See [optional features and QR Studio](qr-studio.md) for installation policy, team defaults, personal overrides and print inventory.
 
-- **Personal** opens your own links, including when you are an instance administrator. Open **Tools → Features** to pin favorites, recent links or Operations. Shortcut choices follow your account. Favorites and recent selections are local to the browser. Unpinned tools remain under **More**. On phones, **More** also holds extra tabs.
-- **Account settings** manages your login and credentials. Instance administrators can open **Instance administration** from the same account menu. **Users** manages installation accounts and includes **All personal links**. **Organizations** lists shared workspaces and counts. Only joined workspaces can be opened. **Settings** controls new workspace creation. `LINKIFY_ORGANIZATIONS=off` overrides that switch. Invitations to existing workspaces still work.
+- **Personal** opens your own links, including when you are an instance administrator. Open **Tools → Features** to pin favorites, recent links or Operations. Shortcut choices follow your account. Favorites and recent selections are local to the browser. Unpinned views remain available under **More** in the workspace. The **Tools** directory also links directly to **Operations** and **History & monitoring**.
+- **Account settings** manages your login and credentials. Instance administrators can open **Instance administration** from the same account menu. In **Users**, choose **Add member** for a regular account. **More** contains **Add guest** and **View all personal links**. The settings icon on your own row opens your account settings. **Organizations** lists shared workspaces and counts. Only joined workspaces can be opened. **Settings** controls new workspace creation. `LINKIFY_ORGANIZATIONS=off` overrides that switch. Invitations to existing workspaces still work.
 - **Features** lets owners turn on analytics, the directory, developer integrations, multiple teams and the org chart independently. Team leads can pin Operations for their team under **People**. Shortcuts never grant permissions or stop jobs.
 - **Multiple teams** preserves the first team and its roles. Assign new members to teams explicitly once enabled. The workspace and teams can have separate names. Multiple teams must stay enabled while more than one exists.
 - **Org chart** lets owners and workspace administrators assign managers and parent teams. Members can search and expand branches. Guests cannot view the chart. Reporting lines grant no link access. Disabling the chart preserves the structure.
@@ -38,7 +40,7 @@ To move a personal link, open **History and monitoring** from its action menu. R
 
 ## Restoring a link and exporting redirects
 
-Open **Version history** for a link you can edit. Expand a revision to compare it to today's configuration. Restore creates a new revision, keeping permissions, current password, privacy, monitoring settings and counters. The history panel shows the most recent 100 revisions. An update between preview and restore requires a refresh. The personal analytics chart marks days when the link changed.
+For a personal link, choose **⋯ → History and monitoring**. You can also open **Tools → History & monitoring** and select a link. In the link inspector, expand **Version history** for a link you can edit. Expand a revision to compare it to today's configuration. Restore creates a new revision, keeping permissions, current password, privacy, monitoring settings and counters. The history panel shows the most recent 100 revisions. An update between preview and restore requires a refresh. The personal analytics chart marks days when the link changed.
 
 **Portable redirect exports** produces Nginx or Caddy rules and a manifest of included and skipped codes. Organization links require view and export grants. Restricted, password-protected, paused, scheduled, capped and backed-up links are omitted. URLs with credentials, query strings, fragments or unsafe syntax are also omitted. Review paths for embedded secrets. Static files are independent copies and must be replaced or removed after changes. They cannot enforce subsequent revocations.
 

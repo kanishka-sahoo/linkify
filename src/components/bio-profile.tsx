@@ -1,3 +1,7 @@
+import { Button } from './ui/button'
+import { Input } from '~/components/ui/input'
+import { Checkbox } from '~/components/ui/checkbox'
+import { Textarea } from '~/components/ui/textarea'
 import { useState, useEffect } from 'react'
 import { ArrowUpRight, Globe, Music2, Play, ShoppingBag, Mail, Camera, Code2 } from 'lucide-react'
 import { themes, embed, type Block, type Bio } from '~/lib/bio'
@@ -65,9 +69,9 @@ export function BioProfile({
           style={{ borderColor: paper, background: card, color: accent }}
         >
           {p.avatar !== broken && p.avatar.startsWith('https://') && !preview && !loadAvatar ? (
-            <button className="text-sm" onClick={() => showAvatar(true)}>
+            <Button variant="ghost" onClick={() => showAvatar(true)}>
               Load photo
-            </button>
+            </Button>
           ) : p.avatar !== broken && p.avatar.startsWith('https://') ? (
             <img
               onError={() => setBroken(p.avatar)}
@@ -118,12 +122,15 @@ export function BioProfile({
                 href={preview ? undefined : url}
                 onClick={() => track('click-' + (i + 1))}
                 rel="noopener noreferrer ugc"
-                className="flex min-h-15 items-center justify-between gap-3 rounded-2xl px-5 py-4 font-semibold shadow-sm transition-transform hover:-translate-y-0.5 focus-visible:outline-2"
+                className="group flex min-h-15 items-center justify-between gap-3 rounded-2xl px-5 py-4 font-semibold shadow-sm transition-transform motion-safe:hover:-translate-y-0.5 focus-visible:outline-2"
                 style={{ background: card }}
               >
                 <Icon size={20} color={accent} className="shrink-0" />
                 <span className="[overflow-wrap:anywhere]">{label || 'Link title'}</span>
-                <ArrowUpRight size={19} className="shrink-0 opacity-60" />
+                <ArrowUpRight
+                  size={19}
+                  className="shrink-0 opacity-60 transition-transform motion-safe:group-hover:translate-x-0.5"
+                />
               </a>
             )
           })}
@@ -154,9 +161,9 @@ function Media({ block: b }: { block: Block }) {
       referrerPolicy="no-referrer"
     />
   ) : (
-    <button className="rounded-xl border p-4" onClick={() => set(true)}>
+    <Button variant="outline" className="h-auto whitespace-normal p-4" onClick={() => set(true)}>
       Load {b.type} · {b.label}
-    </button>
+    </Button>
   )
 }
 function send(handle: string, data: Record<string, string>) {
@@ -181,17 +188,15 @@ function Signup({ block: b, handle }: { block: Block; handle?: string }) {
       }}
     >
       <strong>{b.label}</strong>
-      <input className="min-w-0 rounded-lg border p-2" type="email" placeholder="Email" name="email" required />
+      <Input className="min-w-0 rounded-lg border p-2" type="email" placeholder="Email" name="email" required />
       {b.type === 'Contact' && (
-        <textarea placeholder="Message" name="message" maxLength={1500} required className="rounded-lg border p-2" />
+        <Textarea placeholder="Message" name="message" maxLength={1500} required className="rounded-lg border p-2" />
       )}
       <label>
-        <input type="checkbox" required name="consent" />{' '}
+        <Checkbox required name="consent" />{' '}
         {b.type === 'Contact' ? 'I agree to be contacted.' : 'Send me email updates.'}
       </label>
-      <button disabled={!handle || status.startsWith('Thanks')} className="rounded-lg bg-black p-2 text-white">
-        Send
-      </button>
+      <Button disabled={!handle || status.startsWith('Thanks')}>Send</Button>
       <span role="status">{status}</span>
     </form>
   )
@@ -208,8 +213,8 @@ function Picture({ block, preview }: { block: Block; preview: boolean }) {
       alt={block.label}
     />
   ) : (
-    <button className="rounded-xl border p-4" onClick={() => set(true)}>
+    <Button variant="outline" className="h-auto whitespace-normal p-4" onClick={() => set(true)}>
       Load image · {block.label}
-    </button>
+    </Button>
   )
 }

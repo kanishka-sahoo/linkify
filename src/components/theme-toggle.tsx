@@ -1,3 +1,4 @@
+import { Tooltip, TooltipContent, TooltipTrigger, TooltipProvider } from './ui/tooltip'
 import { useEffect, useState } from 'react'
 import { Moon, Sun } from 'lucide-react'
 import { Button } from '~/components/ui/button'
@@ -9,9 +10,7 @@ function getStored(): Theme {
 }
 
 function apply(theme: Theme) {
-  const dark =
-    theme === 'dark' ||
-    (theme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches)
+  const dark = theme === 'dark' || (theme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches)
   document.documentElement.classList.toggle('dark', dark)
   return dark
 }
@@ -37,9 +36,17 @@ export function ThemeToggle() {
   }
 
   return (
-    <Button variant="ghost" size="icon" onClick={toggle} title="Toggle dark mode" aria-label="Toggle dark mode">
-      {isDark === null ? <span className="size-4" /> : isDark ? <Sun className="size-4" /> : <Moon className="size-4" />}
-    </Button>
+    <TooltipProvider delayDuration={350}>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Button variant="ghost" size="icon" onClick={toggle} aria-label="Toggle dark mode">
+            <Sun className="theme-symbol sun" />
+            <Moon className="theme-symbol moon" />
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent>Switch to {isDark ? 'light' : 'dark'} mode</TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
   )
 }
 

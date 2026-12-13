@@ -1,3 +1,5 @@
+import { Alert, AlertDescription } from '~/components/ui/alert'
+import { Separator } from '~/components/ui/separator'
 import { createFileRoute, redirect, useRouter } from '@tanstack/react-router'
 import { useState } from 'react'
 import { ArrowLeft, KeyRound } from 'lucide-react'
@@ -6,7 +8,8 @@ import { authClient } from '~/lib/auth-client'
 import { Button } from '~/components/ui/button'
 import { Input } from '~/components/ui/input'
 import { PasswordInput } from '~/components/password-input'
-import { Label } from '~/components/ui/label'
+import { Field, FieldLabel, FieldGroup } from '~/components/ui/field'
+import { Spinner } from '~/components/ui/spinner'
 import { AuthCard, AuthShell, SignInPanel, hostOf } from '~/components/auth-shell'
 
 /**
@@ -109,79 +112,85 @@ function LoginPage() {
         footer={!awaitingTotp && 'No account? Ask an administrator to add you.'}
       >
         {error && (
-          <p role="alert" className="mb-5 rounded-lg bg-destructive/10 px-3 py-2.5 text-sm text-destructive">
-            {error}
-          </p>
+          <Alert variant="destructive" className="mb-5">
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
         )}
         {awaitingTotp ? (
-          <form onSubmit={onTotpSubmit} className="grid gap-4">
-            <div className="grid gap-2">
-              <Label htmlFor="totp">Authenticator code</Label>
-              <Input
-                id="totp"
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                pattern="[0-9]{6}"
-                maxLength={6}
-                placeholder="123456"
-                className="h-12 text-center font-mono text-xl tracking-[0.5em]"
-                value={totpCode}
-                onChange={(e) => setTotpCode(e.target.value)}
-                autoFocus
-                required
-              />
-            </div>
-            <Button type="submit" className="h-11" disabled={loading}>
-              {loading ? 'Verifying…' : 'Verify'}
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              className="text-muted-foreground"
-              onClick={() => {
-                setAwaitingTotp(false)
-                setError('')
-              }}
-            >
-              <ArrowLeft /> Use a different account
-            </Button>
-          </form>
-        ) : (
-          <div className="grid gap-5">
-            <form onSubmit={onPasswordSubmit} className="grid gap-4">
-              <div className="grid gap-2">
-                <Label htmlFor="login">Email or username</Label>
+          <form onSubmit={onTotpSubmit}>
+            <FieldGroup>
+              <Field className="gap-2">
+                <FieldLabel htmlFor="totp">Authenticator code</FieldLabel>
                 <Input
-                  id="login"
-                  autoComplete="username"
-                  autoCapitalize="none"
-                  spellCheck={false}
-                  className="h-11"
-                  value={login}
-                  onChange={(e) => setLogin(e.target.value)}
+                  id="totp"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  pattern="[0-9]{6}"
+                  maxLength={6}
+                  placeholder="123456"
+                  className="h-12 text-center font-mono text-xl tracking-[0.5em]"
+                  value={totpCode}
+                  onChange={(e) => setTotpCode(e.target.value)}
                   autoFocus
                   required
                 />
-              </div>
-              <div className="grid gap-2">
-                <Label htmlFor="password">Password</Label>
-                <PasswordInput
-                  id="password"
-                  autoComplete="current-password"
-                  className="h-11"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  required
-                />
-              </div>
+              </Field>
               <Button type="submit" className="h-11" disabled={loading}>
-                {loading ? 'Signing in…' : 'Sign in'}
+                {loading && <Spinner data-icon="inline-start" />}
+                {loading ? 'Verifying…' : 'Verify'}
               </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                className="text-muted-foreground"
+                onClick={() => {
+                  setAwaitingTotp(false)
+                  setError('')
+                }}
+              >
+                <ArrowLeft /> Use a different account
+              </Button>
+            </FieldGroup>
+          </form>
+        ) : (
+          <div className="grid gap-5">
+            <form onSubmit={onPasswordSubmit}>
+              <FieldGroup>
+                <Field className="gap-2">
+                  <FieldLabel htmlFor="login">Email or username</FieldLabel>
+                  <Input
+                    id="login"
+                    autoComplete="username"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    className="h-11"
+                    value={login}
+                    onChange={(e) => setLogin(e.target.value)}
+                    autoFocus
+                    required
+                  />
+                </Field>
+                <Field className="gap-2">
+                  <FieldLabel htmlFor="password">Password</FieldLabel>
+                  <PasswordInput
+                    id="password"
+                    autoComplete="current-password"
+                    className="h-11"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    required
+                  />
+                </Field>
+                <Button type="submit" className="h-11" disabled={loading}>
+                  {loading && <Spinner data-icon="inline-start" />}
+                  {loading ? 'Signing in…' : 'Sign in'}
+                </Button>
+              </FieldGroup>
             </form>
             <div className="flex items-center gap-3 text-xs text-muted-foreground">
-              <span className="h-px flex-1 bg-border" />
+              <Separator className="flex-1" />
               or
-              <span className="h-px flex-1 bg-border" />
+              <Separator className="flex-1" />
             </div>
             {saml && (
               <Button asChild variant="outline">

@@ -49,13 +49,13 @@ function HomePage() {
   const { signedIn, host } = Route.useRouteContext()
   return (
     <AuthShell aside={<FoldPanel host={host} />}>
-      <div className="grid w-full max-w-md gap-10">
+      <div className="grid min-w-0 w-full max-w-lg gap-10">
         <div className="grid gap-5">
-          <h1 className="text-balance text-4xl font-semibold leading-[1.1] tracking-tight sm:text-5xl">
-            Short links on {host ?? 'this domain'}
+          <h1 className="text-balance text-[clamp(2.4rem,4.2vw,4rem)] font-bold leading-[1.05] tracking-[-0.05em]">
+            Short links on your own domain.
           </h1>
-          <p className="max-w-sm text-pretty text-lg text-muted-foreground">
-            A link shortener for teams who want links on their own domain, not someone else’s.
+          <p className="max-w-md text-pretty text-base leading-relaxed [overflow-wrap:anywhere] text-muted-foreground">
+            Turn long addresses into links your team can share and track on {host ?? 'this domain'}.
           </p>
           <div>
             <Button asChild size="lg" className="h-11 min-w-40 px-6 text-base max-sm:w-full">
@@ -66,7 +66,7 @@ function HomePage() {
         <ul className="grid gap-5">
           {FEATURES.map(({ icon: Icon, title, text }) => (
             <li key={title} className="grid grid-cols-[1.25rem_1fr] gap-x-3 gap-y-0.5">
-              <Icon aria-hidden className="mt-0.5 size-[18px] text-primary" />
+              <Icon aria-hidden className="mt-0.5 size-[18px] text-brand-ink" />
               <span className="font-medium">{title}</span>
               <span className="col-start-2 text-sm text-muted-foreground">{text}</span>
             </li>

@@ -1,12 +1,37 @@
+import { Link2, Settings } from 'lucide-react'
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '~/components/ui/tabs'
+import { useDecision } from '~/components/confirm-dialog'
+import { DropdownMenuGroup } from '~/components/ui/dropdown-menu'
 import { createFileRoute, redirect, useRouter } from '@tanstack/react-router'
 import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import {
-  ArrowRightLeft, Check, Eye, MoreHorizontal, Plus, Search, ShieldAlert, ShieldMinus, ShieldPlus, Trash2, UserCheck, UserX,
+  ArrowRightLeft,
+  Check,
+  Eye,
+  MoreHorizontal,
+  Plus,
+  Search,
+  ShieldAlert,
+  ShieldMinus,
+  ShieldPlus,
+  Trash2,
+  UserCheck,
+  UserX,
 } from 'lucide-react'
 import { authClient } from '~/lib/auth-client'
 import {
-  instanceSummary, setStudioPolicy, setWorkspaceCreation, createGuest, createUser, deactivateUser, deleteUser, listUsers, reactivateUser, setGuestAccess, setUserRole,
+  instanceSummary,
+  setStudioPolicy,
+  setWorkspaceCreation,
+  createGuest,
+  createUser,
+  deactivateUser,
+  deleteUser,
+  listUsers,
+  reactivateUser,
+  setGuestAccess,
+  setUserRole,
   takeOverLinks,
 } from '~/lib/users'
 import { Button } from '~/components/ui/button'
@@ -15,10 +40,21 @@ import { PasswordInput } from '~/components/password-input'
 import { Label } from '~/components/ui/label'
 import { Checkbox } from '~/components/ui/checkbox'
 import {
-  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
 } from '~/components/ui/dropdown-menu'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '~/components/ui/table'
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '~/components/ui/dialog'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '~/components/ui/dialog'
 import { LocalTime } from '~/components/local-time'
 import { PageHeader } from '~/components/page-header'
 import { Segmented } from '~/components/ui/segmented'
@@ -41,8 +77,18 @@ const plural = (count: number) => `${count} link${count === 1 ? '' : 's'}`
 
 const FILTERS = ['all', 'admin', 'user', 'guest', 'deactivated', 'no2fa'] as const
 type Filter = (typeof FILTERS)[number]
-const FILTER_LABELS: Record<Filter, string> = { all: 'All', admin: 'Admins', user: 'Members', guest: 'Guests', deactivated: 'Deactivated', no2fa: '2FA off' }
-const MATCH: Record<Filter, (u: { role: string; deactivatedAt: unknown; twoFactorEnabled?: boolean | null }) => boolean> = {
+const FILTER_LABELS: Record<Filter, string> = {
+  all: 'All roles',
+  admin: 'Admins',
+  user: 'Members',
+  guest: 'Guests',
+  deactivated: 'Deactivated',
+  no2fa: '2FA off',
+}
+const MATCH: Record<
+  Filter,
+  (u: { role: string; deactivatedAt: unknown; twoFactorEnabled?: boolean | null }) => boolean
+> = {
   all: () => true,
   admin: (u) => u.role === 'admin',
   user: (u) => u.role === 'user',
@@ -54,6 +100,7 @@ const MATCH: Record<Filter, (u: { role: string; deactivatedAt: unknown; twoFacto
 type UserRow = Awaited<ReturnType<typeof listUsers>>[number]
 
 function UsersPage() {
+  const { decide } = useDecision()
   const { summary } = Route.useLoaderData()
   const [tab, setTab] = useState('Users')
   const [saving, setSaving] = useState(false)
@@ -62,130 +109,128 @@ function UsersPage() {
   const matches = summary.organizations.filter((o) => o.name.toLowerCase().includes(filter.toLowerCase()))
   return (
     <div className="grid min-w-0 grid-cols-1 gap-5">
-      <PageHeader
-        title="Instance administration"
-        description="Manage accounts and installation settings across Linkify."
-      />
-      <nav aria-label="Instance administration" className="flex flex-wrap gap-x-4 border-b text-sm font-medium">
-        {['Users', 'Organizations', 'Settings'].map((t) => (
-          <button
-            key={t}
-            aria-pressed={t === tab}
-            onClick={() => setTab(t)}
-            className="cursor-pointer border-b-2 border-transparent py-3 text-muted-foreground aria-pressed:border-primary aria-pressed:text-primary"
-          >
-            {t}
-          </button>
-        ))}
-      </nav>
-      {tab === 'Users' ? (
-        <Accounts />
-      ) : tab === 'Organizations' ? (
-        <section className="grid min-w-0 gap-4">
-          <p className="text-sm text-muted-foreground">
-            Only organizations you belong to can be opened here. Link destinations stay within each workspace.
-          </p>
-          <Input
-            type="search"
-            aria-label="Find organization"
-            placeholder="Find an organization"
-            value={filter}
-            onChange={(e) => search(e.target.value)}
-            className="max-w-sm bg-card"
-          />
-          <ul className="divide-y rounded-xl border bg-card px-4 text-sm">
-            {matches.map((o) => (
-              <li key={o.id} className="flex flex-wrap items-center justify-between gap-3 py-4">
-                <div className="min-w-0">
-                  <strong className="break-all">{o.name}</strong>
-                  <p className="text-muted-foreground">
-                    {o.members} active · {o.teams} {o.teams === 1 ? 'team' : 'teams'}
-                    {o.identity ? ' · Identity enabled' : ''}
+      <PageHeader title="Administration" description="Manage users and organizations across all workspaces." />
+      <Tabs value={tab} onValueChange={setTab} className="min-w-0 gap-5">
+        <TabsList aria-label="Instance administration" variant="line" className="max-w-full">
+          {['Users', 'Organizations', 'Settings'].map((t) => (
+            <TabsTrigger key={t} value={t}>
+              {t}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+        <TabsContent key={tab} value={tab} className="min-w-0">
+          {tab === 'Users' ? (
+            <Accounts />
+          ) : tab === 'Organizations' ? (
+            <section className="grid min-w-0 gap-4">
+              <p className="text-sm text-muted-foreground">
+                Only organizations you belong to can be opened here. Link destinations stay within each workspace.
+              </p>
+              <Input
+                type="search"
+                aria-label="Find organization"
+                placeholder="Find an organization"
+                value={filter}
+                onChange={(e) => search(e.target.value)}
+                className="max-w-sm bg-card"
+              />
+              <ul className="divide-y rounded-xl border bg-card px-4 text-sm">
+                {matches.map((o) => (
+                  <li key={o.id} className="flex flex-wrap items-center justify-between gap-3 py-4">
+                    <div className="min-w-0">
+                      <strong className="break-all">{o.name}</strong>
+                      <p className="text-muted-foreground">
+                        {o.members} active · {o.teams} {o.teams === 1 ? 'team' : 'teams'}
+                        {o.identity ? ' · Identity enabled' : ''}
+                      </p>
+                    </div>
+                    {o.joined && (
+                      <a
+                        href={'/dashboard/workspaces?org=' + encodeURIComponent(o.id)}
+                        className="font-medium text-primary"
+                      >
+                        Open workspace
+                      </a>
+                    )}
+                  </li>
+                ))}
+                {!matches.length && (
+                  <li className="py-6">{filter ? 'No matching organizations.' : 'No shared workspaces yet.'}</li>
+                )}
+              </ul>
+            </section>
+          ) : (
+            <section className="flex flex-wrap items-center justify-between gap-4 rounded-xl border bg-card p-5 text-sm">
+              <div className="max-w-xl">
+                <h2 className="font-semibold">New shared workspaces</h2>
+                <p className="mt-1 text-muted-foreground">
+                  {summary.locked
+                    ? 'Disabled by LINKIFY_ORGANIZATIONS on the server.'
+                    : 'Allow users with two-factor authentication to start teams. Existing workspaces and invitations always remain available.'}
+                </p>
+              </div>
+              <Button
+                variant="outline"
+                aria-pressed={summary.creation}
+                disabled={saving || summary.locked}
+                onClick={async () => {
+                  setSaving(true)
+                  try {
+                    await setWorkspaceCreation({ data: !summary.creation })
+                    await router.invalidate()
+                    toast.success('Creation policy updated')
+                  } catch (e) {
+                    toast.error((e as Error).message)
+                  } finally {
+                    setSaving(false)
+                  }
+                }}
+              >
+                {summary.creation ? 'Disable creation' : 'Enable creation'}
+              </Button>
+              <div className="flex w-full flex-wrap items-center justify-between gap-4 border-t pt-4">
+                <div className="max-w-xl">
+                  <h2 className="font-semibold">QR Studio availability</h2>
+                  <p className="mt-1 text-muted-foreground">
+                    {summary.studioLocked
+                      ? 'Disabled by LINKIFY_QR_STUDIO on the server.'
+                      : 'Let users and workspace owners opt in. Quick QR downloads and existing printed codes stay available.'}
+                  </p>
+                  <p className="mt-2 text-muted-foreground">
+                    {summary.inventory.designs} designs · {summary.inventory.active} active placement URLs
                   </p>
                 </div>
-                {o.joined && (
-                  <a
-                    href={'/dashboard/workspaces?org=' + encodeURIComponent(o.id)}
-                    className="font-medium text-primary"
-                  >
-                    Open workspace
-                  </a>
-                )}
-              </li>
-            ))}
-            {!matches.length && (
-              <li className="py-6">{filter ? 'No matching organizations.' : 'No shared workspaces yet.'}</li>
-            )}
-          </ul>
-        </section>
-      ) : (
-        <section className="flex flex-wrap items-center justify-between gap-4 rounded-xl border bg-card p-5 text-sm">
-          <div className="max-w-xl">
-            <h2 className="font-semibold">New shared workspaces</h2>
-            <p className="mt-1 text-muted-foreground">
-              {summary.locked
-                ? 'Disabled by LINKIFY_ORGANIZATIONS on the server.'
-                : 'Allow users with two-factor authentication to start teams. Existing workspaces and invitations always remain available.'}
-            </p>
-          </div>
-          <Button
-            variant="outline"
-            aria-pressed={summary.creation}
-            disabled={saving || summary.locked}
-            onClick={async () => {
-              setSaving(true)
-              try {
-                await setWorkspaceCreation({ data: !summary.creation })
-                await router.invalidate()
-                toast.success('Creation policy updated')
-              } catch (e) {
-                toast.error((e as Error).message)
-              } finally {
-                setSaving(false)
-              }
-            }}
-          >
-            {summary.creation ? 'Disable creation' : 'Enable creation'}
-          </Button>
-          <div className="flex w-full flex-wrap items-center justify-between gap-4 border-t pt-4">
-            <div className="max-w-xl">
-              <h2 className="font-semibold">QR Studio availability</h2>
-              <p className="mt-1 text-muted-foreground">
-                {summary.studioLocked
-                  ? 'Disabled by LINKIFY_QR_STUDIO on the server.'
-                  : 'Let users and workspace owners opt in. Quick QR downloads and existing printed codes stay available.'}
-              </p>
-              <p className="mt-2 text-muted-foreground">
-                {summary.inventory.designs} designs · {summary.inventory.active} active placement URLs
-              </p>
-            </div>
-            <Button
-              variant="outline"
-              disabled={saving || summary.studioLocked}
-              onClick={async () => {
-                if (
-                  summary.studio &&
-                  !confirm(
-                    'Disable QR Studio for everyone? Saved designs and published placements will remain. Active local exports will stop at the next access check.',
-                  )
-                )
-                  return
-                setSaving(true)
-                try {
-                  await setStudioPolicy({ data: !summary.studio })
-                  await router.invalidate()
-                } catch (e) {
-                  toast.error((e as Error).message)
-                } finally {
-                  setSaving(false)
-                }
-              }}
-            >
-              {summary.studio && !summary.studioLocked ? 'Disable QR Studio' : 'Allow QR Studio'}
-            </Button>
-          </div>
-        </section>
-      )}
+                <Button
+                  variant="outline"
+                  disabled={saving || summary.studioLocked}
+                  onClick={async () => {
+                    if (
+                      summary.studio &&
+                      !(await decide(
+                        'Disable QR Studio',
+                        true,
+                        'Disable QR Studio for everyone? Saved designs and published placements will remain. Active local exports will stop at the next access check.',
+                      ))
+                    )
+                      return
+                    setSaving(true)
+                    try {
+                      await setStudioPolicy({ data: !summary.studio })
+                      await router.invalidate()
+                    } catch (e) {
+                      toast.error((e as Error).message)
+                    } finally {
+                      setSaving(false)
+                    }
+                  }}
+                >
+                  {summary.studio && !summary.studioLocked ? 'Disable QR Studio' : 'Allow QR Studio'}
+                </Button>
+              </div>
+            </section>
+          )}
+        </TabsContent>
+      </Tabs>
     </div>
   )
 }
@@ -232,12 +277,15 @@ function Accounts() {
 
   async function remove(id: string, userEmail: string, linkCount: number) {
     const links = linkCount === 0 ? '' : `Their ${plural(linkCount)} and analytics move to you. `
-    if (await ask({
-      title: `Delete ${userEmail}?`,
-      description: `${links}Their API keys are deleted and they’re signed out everywhere. This can’t be undone.`,
-      action: 'Delete account',
-      destructive: true,
-    }) === null) return
+    if (
+      (await ask({
+        title: `Delete ${userEmail}?`,
+        description: `${links}Their API keys are deleted and they’re signed out everywhere. This can’t be undone.`,
+        action: 'Delete account',
+        destructive: true,
+      })) === null
+    )
+      return
     try {
       const { transferred } = await deleteUser({ data: { id } })
       toast.success(transferred ? `Account deleted; ${plural(transferred)} moved to you` : 'Account deleted')
@@ -248,11 +296,14 @@ function Accounts() {
   }
 
   async function takeOver(id: string, userEmail: string, linkCount: number) {
-    if (await ask({
-      title: `Take over ${plural(linkCount)}?`,
-      description: `You become the owner of ${userEmail}’s links and their analytics. They lose access to them.`,
-      action: 'Take over links',
-    }) === null) return
+    if (
+      (await ask({
+        title: `Take over ${plural(linkCount)}?`,
+        description: `You become the owner of ${userEmail}’s links and their analytics. They lose access to them.`,
+        action: 'Take over links',
+      })) === null
+    )
+      return
     try {
       const { count } = await takeOverLinks({ data: { id } })
       toast.success(`${plural(count)} moved to you`)
@@ -263,12 +314,16 @@ function Accounts() {
   }
 
   async function deactivate(id: string, userEmail: string) {
-    if (await ask({
-      title: `Deactivate ${userEmail}?`,
-      description: 'They’re signed out and can’t sign in or use API keys. Their links keep working until you take them over.',
-      action: 'Deactivate',
-      destructive: true,
-    }) === null) return
+    if (
+      (await ask({
+        title: `Deactivate ${userEmail}?`,
+        description:
+          'They’re signed out and can’t sign in or use API keys. Their links keep working until you take them over.',
+        action: 'Deactivate',
+        destructive: true,
+      })) === null
+    )
+      return
     try {
       await deactivateUser({ data: { id } })
       toast.success('Account deactivated')
@@ -290,10 +345,22 @@ function Accounts() {
 
   async function toggleRole(id: string, userEmail: string, currentRole: string) {
     const next = currentRole === 'admin' ? 'user' : 'admin'
-    if (await ask(next === 'admin'
-      ? { title: `Make ${userEmail} an admin?`, description: 'Admins can add, change, and delete any account, and must use two-factor authentication.', action: 'Make admin' }
-      : { title: `Remove admin access from ${userEmail}?`, description: 'They keep their links and become a regular member.', action: 'Remove admin' }
-    ) === null) return
+    if (
+      (await ask(
+        next === 'admin'
+          ? {
+              title: `Make ${userEmail} an admin?`,
+              description: 'Admins can add, change, and delete any account, and must use two-factor authentication.',
+              action: 'Make admin',
+            }
+          : {
+              title: `Remove admin access from ${userEmail}?`,
+              description: 'They keep their links and become a regular member.',
+              action: 'Remove admin',
+            },
+      )) === null
+    )
+      return
     try {
       await setUserRole({ data: { id, role: next } })
       toast.success(next === 'admin' ? 'Admin access granted' : 'Admin access revoked')
@@ -303,7 +370,10 @@ function Accounts() {
     }
   }
 
-  const counts = useMemo(() => Object.fromEntries(FILTERS.map((f) => [f, users.filter(MATCH[f]).length])) as Record<Filter, number>, [users])
+  const counts = useMemo(
+    () => Object.fromEntries(FILTERS.map((f) => [f, users.filter(MATCH[f]).length])) as Record<Filter, number>,
+    [users],
+  )
   const visible = users.filter((u) => {
     const q = query.trim().toLowerCase()
     return MATCH[filter](u) && (!q || [u.name, u.email, u.username ?? ''].some((v) => v.toLowerCase().includes(q)))
@@ -311,22 +381,36 @@ function Accounts() {
 
   return (
     <div className="grid grid-cols-1 gap-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <a className="text-sm font-medium text-primary" href="/dashboard?scope=instance">
-          All personal links →
-        </a>
-        <div className="flex flex-wrap gap-2">
-          <Button variant="outline" className="flex-1 bg-background sm:flex-none" onClick={() => setGuestOpen(true)}>
-            <Eye /> Add guest
-          </Button>
-          <Button className="flex-1 sm:flex-none" onClick={() => setOpen(true)}>
-            <Plus /> Add member
-          </Button>
-        </div>
+      <div className="flex items-center justify-between gap-2">
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="outline" aria-label="More actions">
+              <MoreHorizontal /> More
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start">
+            <DropdownMenuGroup>
+              <DropdownMenuItem onSelect={() => setGuestOpen(true)}>
+                <Eye />
+                Add guest
+              </DropdownMenuItem>
+              <DropdownMenuItem asChild>
+                <a href="/dashboard?scope=instance">
+                  <Link2 />
+                  View all personal links
+                </a>
+              </DropdownMenuItem>
+            </DropdownMenuGroup>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <Button onClick={() => setOpen(true)}>
+          <Plus data-icon="inline-start" /> Add member
+        </Button>
       </div>
-
       {counts.no2fa > 0 && (
-        <button
+        <Button
+          variant="ghost"
+          size="content"
           type="button"
           onClick={() => setFilter(filter === 'no2fa' ? 'all' : 'no2fa')}
           aria-pressed={filter === 'no2fa'}
@@ -340,48 +424,84 @@ function Accounts() {
                 : `${counts.no2fa} active accounts have two-factor authentication turned off.`}
             </span>
           </span>
-          <span className="shrink-0 font-medium underline underline-offset-4 max-sm:basis-full max-sm:pl-7">{filter === 'no2fa' ? 'Show all accounts' : counts.no2fa === 1 ? 'Show account' : `Show ${counts.no2fa} accounts`}</span>
-        </button>
+          <span className="shrink-0 font-medium underline underline-offset-4 max-sm:basis-full max-sm:pl-7">
+            {filter === 'no2fa'
+              ? 'Show all accounts'
+              : counts.no2fa === 1
+                ? 'Show account'
+                : `Show ${counts.no2fa} accounts`}
+          </span>
+        </Button>
       )}
 
       <div className="flex flex-wrap gap-2 lg:flex-nowrap lg:items-center lg:justify-between lg:gap-3">
         <div className="relative min-w-0 basis-full lg:max-w-sm lg:flex-1 lg:basis-auto lg:mr-auto">
-          <Search aria-hidden className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input type="search" aria-label="Search accounts" placeholder="Search users" className="bg-card pl-9" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <Search
+            aria-hidden
+            className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+          />
+          <Input
+            type="search"
+            aria-label="Search accounts"
+            placeholder="Search users"
+            className="bg-card pl-9"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
         </div>
         <Select
           aria-label="Filter accounts"
-          className="sm:hidden [&_select]:bg-card"
+          className="w-full sm:hidden [&_select]:bg-card"
           value={filter}
           onChange={(e) => setFilter(e.target.value as Filter)}
         >
           <optgroup label="Role">
-            {(['all', 'admin', 'user', 'guest'] as const).filter((f) => f === 'all' || counts[f] > 0).map((f) => <option key={f} value={f}>{FILTER_LABELS[f]} {counts[f]}</option>)}
+            {(['all', 'admin', 'user', 'guest'] as const)
+              .filter((f) => f === 'all' || counts[f] > 0)
+              .map((f) => (
+                <option key={f} value={f}>
+                  {FILTER_LABELS[f]} ({counts[f]})
+                </option>
+              ))}
           </optgroup>
           <optgroup label="Status">
-            {(['no2fa'] as const).filter((f) => counts[f] > 0).map((f) => <option key={f} value={f}>{FILTER_LABELS[f]} {counts[f]}</option>)}
+            {(['no2fa'] as const)
+              .filter((f) => counts[f] > 0)
+              .map((f) => (
+                <option key={f} value={f}>
+                  {FILTER_LABELS[f]} ({counts[f]})
+                </option>
+              ))}
           </optgroup>
         </Select>
         <div className="flex items-center gap-2 self-start">
-        <Segmented
-          label="Filter by role"
-          value={filter === 'no2fa' || filter === 'deactivated' ? 'all' : filter}
-          onChange={setFilter}
-          className="max-sm:hidden md:max-lg:[&>button]:px-2"
-          options={(['all', 'admin', 'user', 'guest'] as const)
-            .filter((f) => f === 'all' || counts[f] > 0)
-            .map((f) => ({ value: f, label: <>{FILTER_LABELS[f]} <span className="tabular-nums text-muted-foreground">{counts[f]}</span></> }))}
-        />
-        {counts.deactivated > 0 && (
-          <Button
-            variant="outline"
-            aria-pressed={filter === 'deactivated'}
-            onClick={() => setFilter(filter === 'deactivated' ? 'all' : 'deactivated')}
-            className="h-9 bg-card aria-pressed:border-primary/40 aria-pressed:bg-accent aria-pressed:text-primary md:max-lg:px-2.5"
-          >
-            {filter === 'deactivated' ? <Check /> : null}Only deactivated <span className="tabular-nums text-muted-foreground">{counts.deactivated}</span>
-          </Button>
-        )}
+          <Segmented
+            label="Filter by role"
+            value={filter === 'no2fa' || filter === 'deactivated' ? 'all' : filter}
+            onChange={setFilter}
+            className="max-sm:hidden md:max-lg:[&>button]:px-2"
+            options={(['all', 'admin', 'user', 'guest'] as const)
+              .filter((f) => f === 'all' || counts[f] > 0)
+              .map((f) => ({
+                value: f,
+                label: (
+                  <>
+                    {FILTER_LABELS[f]} <span className="tabular-nums text-muted-foreground">{counts[f]}</span>
+                  </>
+                ),
+              }))}
+          />
+          {counts.deactivated > 0 && (
+            <Button
+              variant="outline"
+              aria-pressed={filter === 'deactivated'}
+              onClick={() => setFilter(filter === 'deactivated' ? 'all' : 'deactivated')}
+              className="h-9 bg-card aria-pressed:border-primary/40 aria-pressed:bg-accent aria-pressed:text-primary md:max-lg:px-2.5"
+            >
+              {filter === 'deactivated' ? <Check /> : null}Only deactivated{' '}
+              <span className="tabular-nums text-muted-foreground">{counts.deactivated}</span>
+            </Button>
+          )}
         </div>
       </div>
 
@@ -394,19 +514,36 @@ function Accounts() {
               <TableHead className="hidden whitespace-nowrap sm:table-cell">2FA</TableHead>
               <TableHead className="hidden md:table-cell">Links</TableHead>
               <TableHead className="hidden lg:table-cell">Joined</TableHead>
-              <TableHead className="w-12 pr-4"><span className="sr-only">Actions</span></TableHead>
+              <TableHead className="w-12 pr-4">
+                <span className="sr-only">Actions</span>
+              </TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {visible.length === 0 && (
               <TableRow className="hover:bg-transparent">
                 <TableCell colSpan={6} className="py-10 text-center text-muted-foreground">
-                  No accounts match. <button type="button" className="cursor-pointer font-medium text-primary underline-offset-4 hover:underline" onClick={() => { setQuery(''); setFilter('all') }}>Clear filters</button>
+                  No accounts match.{' '}
+                  <Button
+                    variant="link"
+                    size="content"
+                    type="button"
+                    className="cursor-pointer font-medium text-primary underline-offset-4 hover:underline"
+                    onClick={() => {
+                      setQuery('')
+                      setFilter('all')
+                    }}
+                  >
+                    Clear filters
+                  </Button>
                 </TableCell>
               </TableRow>
             )}
             {visible.map((u) => (
-              <TableRow key={u.id} className={cn(u.deactivatedAt && 'bg-muted/60 text-muted-foreground dark:bg-muted/40')}>
+              <TableRow
+                key={u.id}
+                className={cn(u.deactivatedAt && 'bg-muted/60 text-muted-foreground dark:bg-muted/40')}
+              >
                 <TableCell className="w-full max-w-0 pl-4 md:w-[42%]">
                   <div className="flex min-w-0 items-center gap-3">
                     <span
@@ -421,18 +558,37 @@ function Accounts() {
                     <div className="grid min-w-0">
                       <div className="flex min-w-0 items-center gap-1.5">
                         <span className="truncate font-medium">{u.name}</span>
-                        {u.deactivatedAt && <span className="shrink-0 max-sm:mb-1"><Pill tone="off">Deactivated</Pill></span>}
-                        {u.id === myId && <span className="shrink-0 rounded-md bg-secondary px-1.5 py-0.5 text-[11px] font-medium">You</span>}
+                        {u.deactivatedAt && (
+                          <span className="shrink-0 max-sm:mb-1">
+                            <Pill tone="off">Deactivated</Pill>
+                          </span>
+                        )}
+                        {u.id === myId && (
+                          <span className="shrink-0 rounded-md bg-secondary px-1.5 py-0.5 text-[11px] font-medium">
+                            You
+                          </span>
+                        )}
                       </div>
                       <span className="truncate text-sm text-muted-foreground">
-                        {u.email}{u.username && `, @${u.username}`}
+                        {u.email}
+                        {u.username && `, @${u.username}`}
                       </span>
                       <span className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs sm:hidden">
                         <RolePill user={u} users={users} />
-                        {u.role !== 'guest' && !u.deactivatedAt && (u.twoFactorEnabled
-                          ? <Pill dot tone="on">2FA on</Pill>
-                          : <Pill dot tone="warn">2FA off</Pill>)}
-                        {u.role !== 'guest' && <span className="text-[13px] text-foreground/75">{plural(u.linkCount)}</span>}
+                        {u.role !== 'guest' &&
+                          !u.deactivatedAt &&
+                          (u.twoFactorEnabled ? (
+                            <Pill dot tone="on">
+                              2FA on
+                            </Pill>
+                          ) : (
+                            <Pill dot tone="warn">
+                              2FA off
+                            </Pill>
+                          ))}
+                        {u.role !== 'guest' && (
+                          <span className="text-[13px] text-foreground/75">{plural(u.linkCount)}</span>
+                        )}
                       </span>
                     </div>
                   </div>
@@ -443,47 +599,91 @@ function Accounts() {
                   </div>
                 </TableCell>
                 <TableCell className="hidden sm:table-cell">
-                  {u.role === 'guest' || u.deactivatedAt ? <span className="text-muted-foreground">—</span> : <Pill dot tone={u.twoFactorEnabled ? 'on' : 'warn'}>{u.twoFactorEnabled ? 'On' : 'Off'}</Pill>}
+                  {u.role === 'guest' || u.deactivatedAt ? (
+                    <span className="text-muted-foreground">—</span>
+                  ) : (
+                    <Pill dot tone={u.twoFactorEnabled ? 'on' : 'warn'}>
+                      {u.twoFactorEnabled ? 'On' : 'Off'}
+                    </Pill>
+                  )}
                 </TableCell>
-                <TableCell className="hidden tabular-nums md:table-cell">{u.role === 'guest' ? <span className="text-muted-foreground">—</span> : u.linkCount.toLocaleString('en-US')}</TableCell>
+                <TableCell className="hidden tabular-nums md:table-cell">
+                  {u.role === 'guest' ? (
+                    <span className="text-muted-foreground">—</span>
+                  ) : (
+                    u.linkCount.toLocaleString('en-US')
+                  )}
+                </TableCell>
                 <TableCell className="hidden whitespace-nowrap text-muted-foreground lg:table-cell">
                   <LocalTime value={u.createdAt} dateOnly />
                 </TableCell>
                 <TableCell className="pr-4">
-                  {u.id !== myId && (
+                  {u.id === myId ? (
+                    <Button variant="outline" size="icon" className="size-11 sm:size-9" asChild>
+                      <a aria-label="Your account settings" title="Your account settings" href="/dashboard/settings">
+                        <Settings />
+                      </a>
+                    </Button>
+                  ) : (
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
-                        <Button variant="outline" size="icon" className="size-11 bg-card text-foreground/80 sm:size-9" aria-label={`Actions for ${u.email}`}>
+                        <Button
+                          variant="outline"
+                          size="icon"
+                          className="size-11 bg-card text-foreground/80 sm:size-9"
+                          aria-label={`Actions for ${u.email}`}
+                        >
                           <MoreHorizontal />
                         </Button>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent className="w-56">
-                        {u.role === 'guest' && (
-                          <DropdownMenuItem onSelect={() => setAccessFor(u)}><Eye /> Change access</DropdownMenuItem>
-                        )}
-                        {u.linkCount > 0 && (
-                          <DropdownMenuItem onSelect={() => takeOver(u.id, u.email, u.linkCount)}>
-                            <ArrowRightLeft /> Take over {plural(u.linkCount)}
-                          </DropdownMenuItem>
-                        )}
-                        {!u.deactivatedAt && u.role !== 'guest' && (
-                          <DropdownMenuItem onSelect={() => toggleRole(u.id, u.email, u.role)}>
-                            {u.role === 'admin' ? <><ShieldMinus /> Revoke admin</> : <><ShieldPlus /> Make admin</>}
-                          </DropdownMenuItem>
-                        )}
-                        {u.deactivatedAt ? (
-                          <DropdownMenuItem onSelect={() => reactivate(u.id)}><UserCheck /> Reactivate</DropdownMenuItem>
-                        ) : u.role === 'admin' && (
-                          <DropdownMenuItem onSelect={() => deactivate(u.id, u.email)}><UserX /> Deactivate</DropdownMenuItem>
-                        )}
-                        {(u.role !== 'admin' || u.deactivatedAt) && (
-                          <>
-                            <DropdownMenuSeparator />
-                            <DropdownMenuItem destructive onSelect={() => remove(u.id, u.email, u.linkCount)}>
-                              <Trash2 /> Delete account
+                        <DropdownMenuGroup>
+                          {u.role === 'guest' && (
+                            <DropdownMenuItem onSelect={() => setAccessFor(u)}>
+                              <Eye /> Change access
                             </DropdownMenuItem>
-                          </>
-                        )}
+                          )}
+                          {u.linkCount > 0 && (
+                            <DropdownMenuItem onSelect={() => takeOver(u.id, u.email, u.linkCount)}>
+                              <ArrowRightLeft /> Take over {plural(u.linkCount)}
+                            </DropdownMenuItem>
+                          )}
+                          {!u.deactivatedAt && u.role !== 'guest' && (
+                            <DropdownMenuItem onSelect={() => toggleRole(u.id, u.email, u.role)}>
+                              {u.role === 'admin' ? (
+                                <>
+                                  <ShieldMinus /> Revoke admin
+                                </>
+                              ) : (
+                                <>
+                                  <ShieldPlus /> Make admin
+                                </>
+                              )}
+                            </DropdownMenuItem>
+                          )}
+                          {u.deactivatedAt ? (
+                            <DropdownMenuItem onSelect={() => reactivate(u.id)}>
+                              <UserCheck /> Reactivate
+                            </DropdownMenuItem>
+                          ) : (
+                            u.role === 'admin' && (
+                              <DropdownMenuItem onSelect={() => deactivate(u.id, u.email)}>
+                                <UserX /> Deactivate
+                              </DropdownMenuItem>
+                            )
+                          )}
+                          {(u.role !== 'admin' || u.deactivatedAt) && (
+                            <>
+                              <DropdownMenuSeparator />
+                              <DropdownMenuItem
+                                variant="destructive"
+                                onSelect={() => remove(u.id, u.email, u.linkCount)}
+                              >
+                                <Trash2 /> Delete account
+                              </DropdownMenuItem>
+                            </>
+                          )}
+                        </DropdownMenuGroup>
                       </DropdownMenuContent>
                     </DropdownMenu>
                   )}
@@ -518,28 +718,35 @@ function Accounts() {
             <div className="grid gap-2">
               <Label htmlFor="member-password">Temporary password</Label>
               <PasswordInput
-                id="member-password" minLength={12} maxLength={128}
-                value={password} onChange={(e) => setPassword(e.target.value)} required
+                id="member-password"
+                minLength={12}
+                maxLength={128}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                required
               />
-              <p className="text-xs text-muted-foreground">At least 12 characters. They’re asked to change it at first sign-in.</p>
+              <p className="text-xs text-muted-foreground">
+                At least 12 characters. They’re asked to change it at first sign-in.
+              </p>
             </div>
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
-              <Button type="submit" disabled={loading}>{loading ? 'Creating…' : 'Create account'}</Button>
+              <Button type="button" variant="outline" onClick={() => setOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={loading}>
+                {loading ? 'Creating…' : 'Create account'}
+              </Button>
             </DialogFooter>
           </form>
         </DialogContent>
       </Dialog>
 
-      <GuestDialog
-        open={guestOpen}
-        onOpenChange={setGuestOpen}
-        owners={owners}
-        onSaved={() => router.invalidate()}
-      />
+      <GuestDialog open={guestOpen} onOpenChange={setGuestOpen} owners={owners} onSaved={() => router.invalidate()} />
       <GuestDialog
         open={Boolean(accessFor)}
-        onOpenChange={(next) => { if (!next) setAccessFor(null) }}
+        onOpenChange={(next) => {
+          if (!next) setAccessFor(null)
+        }}
         owners={owners}
         guest={accessFor}
         onSaved={() => router.invalidate()}
@@ -556,7 +763,19 @@ const PILL_TONES = {
   warn: 'bg-amber-500/10 text-amber-800 ring-amber-600/25 dark:text-amber-200 dark:ring-amber-300/25',
 }
 
-function Pill({ on, dot, tone, title, children }: { on?: boolean; dot?: boolean; tone?: keyof typeof PILL_TONES; title?: string; children: React.ReactNode }) {
+function Pill({
+  on,
+  dot,
+  tone,
+  title,
+  children,
+}: {
+  on?: boolean
+  dot?: boolean
+  tone?: keyof typeof PILL_TONES
+  title?: string
+  children: React.ReactNode
+}) {
   return (
     <span
       title={title}
@@ -578,7 +797,9 @@ function RolePill({ user: u, users }: { user: UserRow; users: UserRow[] }) {
     return (
       <span className="inline-grid justify-items-start gap-0.5" title={guestAccessLabel(u, users)}>
         <span className="font-medium text-foreground">Guest</span>
-        <span className="whitespace-nowrap text-[13px] text-foreground/75">Sees {n} account{n === 1 ? '' : 's'}</span>
+        <span className="whitespace-nowrap text-[13px] text-foreground/75">
+          Sees {n} account{n === 1 ? '' : 's'}
+        </span>
       </span>
     )
   }
@@ -588,11 +809,20 @@ function RolePill({ user: u, users }: { user: UserRow; users: UserRow[] }) {
 function UsernameField({ id, value, onChange }: { id: string; value: string; onChange: (value: string) => void }) {
   return (
     <div className="grid gap-2">
-      <Label htmlFor={id}>Username <span className="font-normal text-muted-foreground">(optional)</span></Label>
+      <Label htmlFor={id}>
+        Username <span className="font-normal text-muted-foreground">(optional)</span>
+      </Label>
       <Input
-        id={id} autoComplete="off" autoCapitalize="none" spellCheck={false}
-        minLength={3} maxLength={30} pattern="[A-Za-z0-9_.]+" title="Letters, numbers, underscores and dots"
-        value={value} onChange={(e) => onChange(e.target.value)}
+        id={id}
+        autoComplete="off"
+        autoCapitalize="none"
+        spellCheck={false}
+        minLength={3}
+        maxLength={30}
+        pattern="[A-Za-z0-9_.]+"
+        title="Letters, numbers, underscores and dots"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
       />
     </div>
   )
@@ -604,7 +834,13 @@ function guestAccessLabel(guest: UserRow, users: UserRow[]) {
 }
 
 /** Creates a guest, or with `guest` set, edits which accounts it can view. */
-function GuestDialog({ open, onOpenChange, owners, guest, onSaved }: {
+function GuestDialog({
+  open,
+  onOpenChange,
+  owners,
+  guest,
+  onSaved,
+}: {
   open: boolean
   onOpenChange: (open: boolean) => void
   owners: UserRow[]
@@ -661,7 +897,8 @@ function GuestDialog({ open, onOpenChange, owners, guest, onSaved }: {
         <DialogHeader>
           <DialogTitle>{guest ? `Access for ${guest.email}` : 'Add a guest'}</DialogTitle>
           <DialogDescription>
-            Guests see the links and click charts of the accounts you pick, but never visitor IPs or devices. They can’t change anything.
+            Guests see the links and click charts of the accounts you pick, but never visitor IPs or devices. They can’t
+            change anything.
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="grid gap-4">
@@ -676,42 +913,79 @@ function GuestDialog({ open, onOpenChange, owners, guest, onSaved }: {
               </div>
               <div className="grid gap-2">
                 <Label htmlFor="guest-email">Email</Label>
-                <Input id="guest-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
+                <Input
+                  id="guest-email"
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  required
+                />
               </div>
               <div className="grid gap-2">
                 <Label htmlFor="guest-password">Password</Label>
                 <PasswordInput
-                  id="guest-password" minLength={12} maxLength={128} autoComplete="new-password"
-                  value={password} onChange={(e) => setPassword(e.target.value)} required
+                  id="guest-password"
+                  minLength={12}
+                  maxLength={128}
+                  autoComplete="new-password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  required
                 />
                 <p className="text-xs text-muted-foreground">At least 12 characters.</p>
-                <p className="text-sm text-amber-800 dark:text-amber-200">Guests can’t change this password. Share it privately.</p>
+                <p className="text-sm text-amber-800 dark:text-amber-200">
+                  Guests can’t change this password. Share it privately.
+                </p>
               </div>
             </>
           )}
           <div className="grid gap-2">
             <div className="flex items-baseline justify-between gap-3">
               <Label>Accounts this guest can view</Label>
-              <span className="text-[13px] text-muted-foreground tabular-nums">{ownerIds.size} of {owners.length} selected</span>
+              <span className="text-[13px] text-muted-foreground tabular-nums">
+                {ownerIds.size} of {owners.length} selected
+              </span>
             </div>
             {owners.length > 5 && (
-              <Input type="search" aria-label="Search accounts" placeholder="Search accounts" value={find} onChange={(e) => setFind(e.target.value)} />
+              <Input
+                type="search"
+                aria-label="Search accounts"
+                placeholder="Search accounts"
+                value={find}
+                onChange={(e) => setFind(e.target.value)}
+              />
             )}
-            <div className={cn('max-h-[17.75rem] divide-y overflow-y-auto rounded-lg border [scrollbar-gutter:stable]', owners.length > 5 && 'pb-6 [mask-image:linear-gradient(to_bottom,black_calc(100%-2.5rem),transparent)]')}>
-              {owners.filter((o) => !find.trim() || `${o.name} ${o.email}`.toLowerCase().includes(find.trim().toLowerCase())).sort((a, b) => Number(Boolean(a.deactivatedAt)) - Number(Boolean(b.deactivatedAt))).map((owner) => (
-                <label key={owner.id} className={cn('flex h-14 cursor-pointer items-center gap-3 px-3 text-sm transition-colors hover:bg-muted/40', owner.deactivatedAt && 'opacity-60')}>
-                  <Checkbox checked={ownerIds.has(owner.id)} onChange={() => toggle(owner.id)} />
-                  <span className="grid min-w-0 flex-1">
-                    <span className="truncate font-medium">{owner.name}</span>
-                    <span className="truncate text-sm text-muted-foreground">{owner.email}</span>
-                  </span>
-                  <span className="shrink-0 text-xs text-muted-foreground">{plural(owner.linkCount)}</span>
-                </label>
-              ))}
+            <div
+              className={cn(
+                'max-h-[17.75rem] divide-y overflow-y-auto rounded-lg border [scrollbar-gutter:stable]',
+                owners.length > 5 && 'pb-6 [mask-image:linear-gradient(to_bottom,black_calc(100%-2.5rem),transparent)]',
+              )}
+            >
+              {owners
+                .filter((o) => !find.trim() || `${o.name} ${o.email}`.toLowerCase().includes(find.trim().toLowerCase()))
+                .sort((a, b) => Number(Boolean(a.deactivatedAt)) - Number(Boolean(b.deactivatedAt)))
+                .map((owner) => (
+                  <label
+                    key={owner.id}
+                    className={cn(
+                      'flex h-14 cursor-pointer items-center gap-3 px-3 text-sm transition-colors hover:bg-muted/40',
+                      owner.deactivatedAt && 'opacity-60',
+                    )}
+                  >
+                    <Checkbox checked={ownerIds.has(owner.id)} onCheckedChange={() => toggle(owner.id)} />
+                    <span className="grid min-w-0 flex-1">
+                      <span className="truncate font-medium">{owner.name}</span>
+                      <span className="truncate text-sm text-muted-foreground">{owner.email}</span>
+                    </span>
+                    <span className="shrink-0 text-xs text-muted-foreground">{plural(owner.linkCount)}</span>
+                  </label>
+                ))}
             </div>
           </div>
           <DialogFooter className="sticky -bottom-6 -mx-6 -mb-6 border-t bg-background px-6 py-4">
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+              Cancel
+            </Button>
             <Button type="submit" disabled={loading}>
               {loading ? 'Saving…' : guest ? 'Save access' : 'Create guest'}
             </Button>

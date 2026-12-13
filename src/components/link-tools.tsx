@@ -37,7 +37,7 @@ const icons = new Map(
     'vercel.com': vercel,
     'discord.com': discord,
     'substack.com': substack,
-  })
+  }),
 )
 
 export function SiteIcon({ url, small = false }: { url: string; small?: boolean }) {
@@ -54,7 +54,7 @@ export function SiteIcon({ url, small = false }: { url: string; small?: boolean 
       className={cn(
         'inline-grid shrink-0 place-items-center rounded-lg border font-semibold uppercase',
         small ? 'size-6 text-xs' : 'size-10 text-base',
-        icon ? 'bg-muted dark:[&_img]:invert dark:[&_img]:opacity-85' : 'bg-secondary text-secondary-foreground'
+        icon ? 'bg-muted dark:[&_img]:invert dark:[&_img]:opacity-85' : 'bg-secondary text-secondary-foreground',
       )}
     >
       {icon ? <img src={icon} width={small ? 14 : 21} alt="" /> : host.slice(0, 1)}
@@ -73,7 +73,10 @@ export async function copyLink(url: string) {
     toast.success('Short link copied')
     return true
   } catch {
-    window.prompt('Copy this short link', url)
+    toast.error('Copy the link manually', {
+      description: <span className="select-all break-all">{url}</span>,
+      duration: Infinity,
+    })
     return false
   }
 }
@@ -97,7 +100,7 @@ export function CopyLink({
   return (
     <Button
       type="button"
-      className={cn('shrink-0', compact ? 'size-10 text-muted-foreground md:size-8' : 'min-w-28')}
+      className={cn('shrink-0', compact ? 'size-10 text-muted-foreground' : 'min-w-28')}
       size={compact ? 'icon' : 'default'}
       variant={primary ? 'default' : 'ghost'}
       title="Copy short link"
@@ -145,14 +148,19 @@ export function Sparkline({
 }) {
   if (!values?.some(Boolean))
     return showEmpty ? (
-      <span className="text-muted-foreground" aria-label="No recent clicks">
-        —
-      </span>
+      <svg
+        viewBox="0 0 116 32"
+        className={cn('text-muted-foreground/60', className)}
+        role="img"
+        aria-label="No clicks in the last 30 days"
+      >
+        <path d="M0 28H116" stroke="currentColor" strokeDasharray="4 4" strokeWidth="2" />
+      </svg>
     ) : null
   const max = Math.max(10, ...values)
   const points = values.map((v, i) => `${i * 4},${28 - (v / max) * 25}`).join(' ')
   return (
-    <svg viewBox="0 0 116 32" className={cn('text-primary', className)} aria-hidden>
+    <svg viewBox="0 0 116 32" className={cn('text-brand-ink', className)} aria-hidden>
       <polyline points={points} fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
     </svg>
   )
@@ -169,19 +177,22 @@ export function InlineTitle({ link, refresh }: { link: SafeLink; refresh?: () =>
   if (!refresh) return link.title && <span className="truncate text-sm">{link.title}</span>
   if (!editing)
     return (
-      <button
+      <Button
+        variant="link"
+        size="content"
         ref={trigger}
         onClick={() => setEditing(true)}
+        title={link.title || "Add title"}
         aria-label={`Edit title for /${link.code}`}
         className={cn(
-          'flex min-w-0 max-w-full cursor-pointer items-center gap-1 text-sm hover:text-primary',
+          'flex min-w-0 max-w-full cursor-pointer items-center justify-start gap-1 text-sm hover:text-primary md:flex-1',
           !link.title &&
-            'max-md:hidden text-muted-foreground md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100'
+            'max-md:hidden text-muted-foreground md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100',
         )}
       >
         <span className="truncate">{link.title || 'Add title'}</span>
         <Pencil className="size-3 shrink-0 opacity-0 hover:opacity-70 group-focus-within:opacity-70" />
-      </button>
+      </Button>
     )
   return (
     <form

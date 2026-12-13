@@ -1,12 +1,24 @@
-import {dependencies} from '~/components/link-impact'
+import { useDecision } from '~/components/confirm-dialog'
+import { Popover, PopoverTrigger, PopoverContent } from '~/components/ui/popover'
+import { Empty, EmptyHeader, EmptyTitle, EmptyDescription, EmptyMedia } from '~/components/ui/empty'
+import { Link2 } from 'lucide-react'
+import { DropdownMenuGroup } from '~/components/ui/dropdown-menu'
+import { dependencies } from '~/components/link-impact'
 import { DeleteLinksDialog } from '~/components/delete-links-dialog'
 import { LinkCommands } from '~/components/link-commands'
 import { FloatingNewLink, QuickLink } from '~/components/quick-link'
 import { CopyLink, InlineTitle, ShareLink, SiteIcon, Sparkline, copyLink, useShortBase } from '~/components/link-tools'
-import { Dialog, DialogClose, DialogTrigger, DialogContent, DialogDescription, DialogTitle } from '~/components/ui/dialog'
+import {
+  Dialog,
+  DialogClose,
+  DialogTrigger,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from '~/components/ui/dialog'
 import { History, ChevronRight, Pause, Play, Tags } from 'lucide-react'
 import { Link, createFileRoute, useRouter, useRouteContext } from '@tanstack/react-router'
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, useRef, useImperativeHandle, type Ref, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import {
   ArrowDown,
@@ -109,7 +121,59 @@ interface RowActions {
   remove?: (link: LinkRow) => void
 }
 
+type EditorHandle = {
+  open: (link: LinkRow | null, duplicate?: boolean) => void
+  close: () => void
+}
+
+// Keep opening and closing the editor independent of the number of rows on screen.
+function DashboardEditor({
+  ref,
+  draft,
+  ownerOf,
+  onSaved,
+  onShowQr,
+  onDelete,
+}: {
+  ref: Ref<EditorHandle>
+  draft: string
+  ownerOf?: (link: LinkRow) => LinkOwner | undefined
+  onSaved: (link: LinkRow, created: boolean) => void
+  onShowQr: (link: LinkRow) => void
+  onDelete: (link: LinkRow) => void
+}) {
+  const [state, setState] = useState<{ open: boolean; link: LinkRow | null; duplicate: boolean }>({
+    open: false,
+    link: null,
+    duplicate: false,
+  })
+  useImperativeHandle(
+    ref,
+    () => ({
+      open: (link, duplicate = false) => setState({ open: true, link, duplicate }),
+      close: () => setState((prev) => ({ ...prev, open: false })),
+    }),
+    [],
+  )
+  return (
+    <LinkEditorSheet
+      {...state}
+      onOpenChange={(open) => setState((prev) => ({ ...prev, open }))}
+      owner={state.link ? ownerOf?.(state.link) : undefined}
+      initialUrl={state.link ? '' : draft}
+      onSaved={(link) => onSaved(link, !state.link || state.duplicate)}
+      onShowQr={onShowQr}
+      onDelete={onDelete}
+    />
+  )
+}
+
+// Hydration initially renders both layouts. Keep that first batch small on phones.
+const INITIAL_ROWS = 12
+const ROW_BATCH = 50
+
 function LinksPage() {
+  const { decide } = useDecision()
   const router = useRouter()
   const base = useShortBase()
   const shortUrl = (code: string) => `${base}/${code}`
@@ -123,9 +187,7 @@ function LinksPage() {
   const [sortKey, setSortKey] = useState<SortKey>('createdAt')
   const [sortAsc, setSortAsc] = useState(false)
   const [selected, setSelected] = useState<Set<string>>(new Set())
-  const [editorOpen, setEditorOpen] = useState(false)
-  const [editing, setEditing] = useState<LinkRow | null>(null)
-  const [duplicating, setDuplicating] = useState(false)
+  const editor = useRef<EditorHandle>(null)
   const [qrFor, setQrFor] = useState<string | null>(null)
   const [detailsId, setDetailsId] = useState<string | null>(null)
   const [importOpen, setImportOpen] = useState(false)
@@ -141,19 +203,19 @@ function LinksPage() {
   }, [])
   const [deleting, setDeleting] = useState<LinkRow | 'bulk' | null>(null)
   const [draft, setDraft] = useState('')
-  useEffect(()=>{
-    navigator.serviceWorker?.register('/sw.js').catch(()=>{})
-    const value=new URLSearchParams(location.hash.slice(1)).get('save')
-    if(value&&/^https?:\/\//i.test(value)){
+  useEffect(() => {
+    navigator.serviceWorker?.register('/sw.js').catch(() => {})
+    const value = new URLSearchParams(location.hash.slice(1)).get('save')
+    if (value && /^https?:\/\//i.test(value)) {
       setDraft(value)
-      history.replaceState(history.state,'',location.pathname+location.search)
+      history.replaceState(history.state, '', location.pathname + location.search)
     }
-  },[])
+  }, [])
   const [created, setCreated] = useState<LinkRow>()
   const latest = created && (links.find((link) => link.id === created.id) ?? created)
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [tagSearch, setTagSearch] = useState('')
-  const [limit, setLimit] = useState(50)
+  const [limit, setLimit] = useState(INITIAL_ROWS)
   const allTags = useMemo(() => [...new Set(links.flatMap((l) => l.tags))].sort(), [links])
 
   const ownerOf = (link: LinkRow): LinkOwner | undefined => (link.userId ? ownerById.get(link.userId) : undefined)
@@ -182,7 +244,7 @@ function LinksPage() {
         StatusFilter,
         number
       >,
-    [matching]
+    [matching],
   )
 
   const filtered = useMemo(() => {
@@ -252,24 +314,22 @@ function LinksPage() {
   }
 
   function openEditor(link: LinkRow | null, duplicate = false) {
-    setEditing(link)
-    setDuplicating(duplicate)
-    setEditorOpen(true)
+    editor.current?.open(link, duplicate)
   }
 
   async function onDelete(link: LinkRow) {
     await deleteLink({ data: { id: link.id } })
     toast.success('Link deleted')
-    setEditorOpen(false)
+    editor.current?.close()
     if (link.id === created?.id) setCreated(undefined)
     refresh()
   }
 
   async function changeStatus(link: LinkRow, status: 'active' | 'paused', undo = false) {
     try {
-      if(status==='paused'&&!undo){
-        const refs=await dependencies([link.id]).catch(()=>'Coverage unavailable')
-        if(refs&&!confirm('Pause this link? Review dependencies first.\n'+refs))return
+      if (status === 'paused' && !undo) {
+        const refs = await dependencies([link.id]).catch(() => 'Coverage unavailable')
+        if (refs && !(await decide('Pause link', true, 'Pause this link? Review dependencies first.\n' + refs))) return
       }
       await editLinkField({ data: { id: link.id, status } })
       refresh()
@@ -334,7 +394,7 @@ function LinksPage() {
           l.clickCount,
           csvCell(l.createdAt ? new Date(l.createdAt).toISOString() : null),
           l.passwordProtected ? 'yes' : 'no',
-        ].join(',')
+        ].join(','),
       ),
     ].join('\n')
     const blob = new Blob([csv], { type: 'text/csv' })
@@ -356,7 +416,7 @@ function LinksPage() {
     </Select>
   )
   const tags = [...allTags, UNTAGGED].filter((t) =>
-    (t === UNTAGGED ? 'Untagged' : t).toLowerCase().includes(tagSearch.toLowerCase())
+    (t === UNTAGGED ? 'Untagged' : t).toLowerCase().includes(tagSearch.toLowerCase()),
   )
   const tagPicker = (
     <>
@@ -426,33 +486,41 @@ function LinksPage() {
         <>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-muted-foreground">
             <span className="hidden md:block">
-              {activeCount} of {links.length} links active
+              {activeCount} of {plural(links.length, 'link')} active
             </span>
-            <div className="flex items-center gap-3 md:ml-auto max-md:w-full">
-              <span>Last 30 days</span>
-              <Sparkline values={overview.daily} className="w-28 translate-y-0.5" />
-            </div>
-            <div className="flex w-full flex-wrap gap-x-3 gap-y-1 text-[13px] sm:gap-x-4 sm:text-sm md:w-auto">
-              <span>
-                <b className="text-base font-semibold tabular-nums text-foreground">
-                  {overview.clicks30d.toLocaleString('en-US')}
-                </b>{' '}
-                {overview.clicks30d === 1 ? 'click' : 'clicks'}
+            {overview.clicks30d || overview.bots30d ? (
+              <>
+                <div className="flex items-center gap-3 md:ml-auto max-md:w-full">
+                  <span>Last 30 days</span>
+                  <Sparkline values={overview.daily} className="w-28 translate-y-0.5" />
+                </div>
+                <div className="flex w-full flex-wrap gap-x-2 gap-y-1 text-xs sm:gap-x-4 sm:text-sm md:w-auto">
+                  <span>
+                    <b className="text-base font-semibold tabular-nums text-foreground">
+                      {overview.clicks30d.toLocaleString('en-US')}
+                    </b>{' '}
+                    {overview.clicks30d === 1 ? 'click' : 'clicks'}
+                  </span>
+                  <span>
+                    <b className="text-base font-semibold tabular-nums text-foreground">
+                      {overview.unique30d.toLocaleString('en-US')}
+                    </b>{' '}
+                    unique visitors
+                  </span>
+                  <span className="tabular-nums">
+                    <b className="text-base font-semibold tabular-nums text-foreground">
+                      {overview.bots30d.toLocaleString('en-US')}
+                    </b>{' '}
+                    {overview.bots30d === 1 ? 'bot click' : 'bot clicks'}
+                  </span>
+                </div>
+              </>
+            ) : (
+              <span className="flex items-center gap-2 md:ml-auto">
+                <BarChart3 aria-hidden className="size-4" />
+                No clicks in the last 30 days
               </span>
-              <span>
-                <b className="text-base font-semibold tabular-nums text-foreground">
-                  {overview.unique30d.toLocaleString('en-US')}
-                </b>{' '}
-                unique
-                <span className="hidden min-[410px]:inline"> visitors</span>
-              </span>
-              <span className="tabular-nums">
-                <b className="text-base font-semibold tabular-nums text-foreground">
-                  {overview.bots30d.toLocaleString('en-US')}
-                </b>{' '}
-                {overview.bots30d === 1 ? 'bot click' : 'bot clicks'}
-              </span>
-            </div>
+            )}
           </div>
         </>
       )}
@@ -472,16 +540,16 @@ function LinksPage() {
           </div>
           <div className="hidden md:block">{statusPicker}</div>
           <div className="relative hidden md:block">
-            <Button className="bg-card" variant="outline" popoverTarget="tag-picker" onClick={() => setTagSearch('')}>
-              <Tags /> Tags {activeTags.size || ''}
-            </Button>
-            <div
-              id="tag-picker"
-              popover="auto"
-              className="tag-picker w-80 rounded-xl border bg-popover p-4 text-popover-foreground shadow-lg"
-            >
-              {tagPicker}
-            </div>
+            <Popover onOpenChange={() => setTagSearch('')}>
+              <PopoverTrigger asChild>
+                <Button variant="outline">
+                  <Tags data-icon="inline-start" /> Tags {activeTags.size || ''}
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent align="end" className="w-80 p-4">
+                {tagPicker}
+              </PopoverContent>
+            </Popover>
           </div>
           <Button
             variant="outline"
@@ -534,8 +602,8 @@ function LinksPage() {
           )}
         >
           <label className="flex items-center gap-2 md:hidden">
-            <Checkbox checked={allVisibleSelected} onChange={toggleAll} disabled={filtered.length === 0} />
-            Select all
+            <Checkbox checked={allVisibleSelected} onCheckedChange={toggleAll} disabled={filtered.length === 0} />
+            {filtered.length > visible.length ? `Select first ${visible.length}` : 'Select all'}
           </label>
           <span className="tabular-nums" aria-live="polite">
             {filtered.length === links.length
@@ -591,8 +659,8 @@ function LinksPage() {
           )}
         </div>
         {limit < filtered.length && (
-          <Button variant="outline" onClick={() => setLimit(limit + 50)}>
-            Show more links
+          <Button variant="outline" onClick={() => setLimit(limit < ROW_BATCH ? ROW_BATCH : limit + ROW_BATCH)}>
+            Show more links · {visible.length} of {filtered.length}
           </Button>
         )}
       </section>
@@ -617,15 +685,12 @@ function LinksPage() {
           onShowQr={actions.qr}
         />
       ) : (
-        <LinkEditorSheet
-          open={editorOpen}
-          onOpenChange={setEditorOpen}
-          link={editing}
-          duplicate={duplicating}
-          owner={editing && instance ? ownerOf(editing) : undefined}
-          initialUrl={editing ? '' : draft}
-          onSaved={(saved) => {
-            if (!editing || duplicating) {
+        <DashboardEditor
+          ref={editor}
+          ownerOf={instance ? ownerOf : undefined}
+          draft={draft}
+          onSaved={(saved, isNew) => {
+            if (isNew) {
               setCreated(saved)
               setDraft('')
               window.scrollTo({ top: 0 })
@@ -646,7 +711,8 @@ function LinksPage() {
         onSaved={refresh}
       />
       {!readOnly && deleting && (
-        <DeleteLinksDialog ids={deleting==="bulk"?[...selected]:[deleting.id]}
+        <DeleteLinksDialog
+          ids={deleting === 'bulk' ? [...selected] : [deleting.id]}
           target={deleting === 'bulk' ? plural(selected.size, 'link') : `/${deleting.code}`}
           count={deleting === 'bulk' ? selected.size : 1}
           onClose={() => setDeleting(null)}
@@ -660,7 +726,9 @@ function LinksPage() {
 
 function TagChip({ active, onClick, children }: { active: boolean; onClick: () => void; children: ReactNode }) {
   return (
-    <button
+    <Button
+      variant="outline"
+      size="content"
       type="button"
       aria-pressed={active}
       onClick={onClick}
@@ -670,12 +738,12 @@ function TagChip({ active, onClick, children }: { active: boolean; onClick: () =
         'focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
         active
           ? 'border-primary bg-accent text-primary'
-          : 'border-border bg-background text-muted-foreground hover:border-foreground/30 hover:text-foreground'
+          : 'border-border bg-background text-muted-foreground hover:border-foreground/30 hover:text-foreground',
       )}
     >
       {active && <Check className="size-3" />}
       {children}
-    </button>
+    </Button>
   )
 }
 
@@ -704,26 +772,43 @@ function LinksTable({
   actions: RowActions
 }) {
   const sortProps = { currentKey: sortKey, asc: sortAsc, onSort }
+  const showStatus = links.some((link) => linkState(link) !== 'active' || link.privacyEnabled || link.expiresAt)
+  const hasTrend = links.some((link) => actions.trends[link.id]?.some(Boolean))
   return (
     <div className="hidden md:block">
       <Table>
         <TableHeader className="bg-muted/40">
           <TableRow className="hover:bg-transparent">
             <TableHead className="w-10 pl-4">
-              <Checkbox checked={allSelected} onChange={onToggleAll} aria-label="Select all" />
+              <Checkbox
+                checked={allSelected}
+                onCheckedChange={onToggleAll}
+                aria-label="Select all"
+                title={`Select all ${links.length} displayed links`}
+              />
             </TableHead>
             <SortableHead label="Link" sortKeyName="code" {...sortProps} />
-            <TableHead>Status</TableHead>
-            <TableHead className="hidden whitespace-nowrap lg:table-cell" title="Daily clicks scaled to each link’s peak">
-              30d trend
-            </TableHead>
+            {showStatus && <TableHead>Status</TableHead>}
+            {hasTrend && (
+              <TableHead
+                className="hidden whitespace-nowrap lg:table-cell"
+                title="Daily clicks scaled to each link’s peak"
+              >
+                30d trend
+              </TableHead>
+            )}
             <SortableHead
               label="All-time clicks"
               sortKeyName="clickCount"
               className="whitespace-nowrap text-right"
               {...sortProps}
             />
-            <SortableHead label="Created" sortKeyName="createdAt" className="hidden pl-8 lg:table-cell" {...sortProps} />
+            <SortableHead
+              label="Created"
+              sortKeyName="createdAt"
+              className="hidden pl-8 lg:table-cell"
+              {...sortProps}
+            />
             {ownerOf && <TableHead className="hidden xl:table-cell">Owner</TableHead>}
             <TableHead className="w-24 pr-4">
               <span className="sr-only">Actions</span>
@@ -739,7 +824,7 @@ function LinksTable({
                 <TableCell className="pl-4">
                   <Checkbox
                     checked={selected.has(link.id)}
-                    onChange={() => onToggle(link.id)}
+                    onCheckedChange={() => onToggle(link.id)}
                     aria-label={`Select /${link.code}`}
                   />
                 </TableCell>
@@ -747,31 +832,35 @@ function LinksTable({
                 <TableCell className="w-full max-w-0 py-3">
                   <LinkIdentity link={link} actions={actions} owner={owner?.name} />
                 </TableCell>
-                <TableCell>
-                  <div className="grid justify-items-start gap-1">
-                    <StatusBadge state={state} plain />
-                    {link.privacyEnabled && (
-                      <span
-                        className="flex items-center gap-1 whitespace-nowrap text-xs text-muted-foreground"
-                        title="IP, city and user agent are not stored"
-                      >
-                        <EyeOff className="size-3.5" /> Privacy mode
-                      </span>
-                    )}
-                    <StateNote link={link} state={state} />
-                  </div>
-                </TableCell>
-                <TableCell
-                  className="hidden lg:table-cell"
-                  title={
-                    plural(
-                      (actions.trends[link.id] ?? []).reduce((a, b) => a + b, 0),
-                      'click'
-                    ) + ' in the last 30 days'
-                  }
-                >
-                  <Sparkline showEmpty values={actions.trends[link.id]} className="w-20" />
-                </TableCell>
+                {showStatus && (
+                  <TableCell>
+                    <div className="grid justify-items-start gap-1">
+                      <StatusBadge state={state} plain />
+                      {link.privacyEnabled && (
+                        <span
+                          className="flex items-center gap-1 whitespace-nowrap text-xs text-muted-foreground"
+                          title="IP, city and user agent are not stored"
+                        >
+                          <EyeOff className="size-3.5" /> Privacy mode
+                        </span>
+                      )}
+                      <StateNote link={link} state={state} />
+                    </div>
+                  </TableCell>
+                )}
+                {hasTrend && (
+                  <TableCell
+                    className="hidden lg:table-cell"
+                    title={
+                      plural(
+                        (actions.trends[link.id] ?? []).reduce((a, b) => a + b, 0),
+                        'click',
+                      ) + ' in the last 30 days'
+                    }
+                  >
+                    <Sparkline showEmpty values={actions.trends[link.id]} className="w-20" />
+                  </TableCell>
+                )}
                 <TableCell className="text-right">
                   <Link
                     to="/dashboard/links/$code"
@@ -803,7 +892,7 @@ function LinksTable({
                     <Button
                       variant="ghost"
                       size="icon"
-                      className="max-lg:hidden"
+                      className="size-10 max-lg:hidden"
                       title="QR code"
                       aria-label={`QR code for /${link.code}`}
                       onClick={() => actions.qr(link)}
@@ -830,27 +919,42 @@ function LinkIdentity({ link, actions, owner }: { link: LinkRow; actions: RowAct
         <SiteIcon url={link.url} />
       </div>
       <div className="grid min-w-0 flex-1 grid-cols-1 max-md:gap-0.5">
-        <div className="flex min-w-0 flex-col items-start gap-x-2 md:min-h-7 md:flex-row md:flex-wrap md:items-center">
-          <div className="flex min-w-0 max-w-full items-center gap-1 max-md:pr-10">
-            <button
+        <div className="flex min-w-0 flex-col items-start gap-x-2 md:min-h-7 md:flex-row md:items-center">
+          <div className="flex min-w-0 max-w-full items-center gap-1 max-md:w-full max-md:pr-10 md:shrink-0 md:max-w-[52%]">
+            <span className="shrink-0 md:hidden">
+              <SiteIcon small url={link.url} />
+            </span>
+            <Button
+              variant="link"
+              size="content"
               type="button"
               onClick={() => actions.open(link)}
-              className="cursor-pointer truncate rounded-sm text-primary font-mono text-sm font-semibold hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-              title={actions.edit ? 'Open and edit this link' : 'View link details'}
+              className="block min-w-0 max-w-full cursor-pointer truncate whitespace-nowrap text-left rounded-sm text-primary font-mono text-sm font-medium hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+              aria-label={`/${link.code}`}
+              title={`/${link.code} · ${actions.edit ? 'Open and edit this link' : 'View link details'}`}
             >
-              /{link.code}
-            </button>
+              {link.code.length > 22 ? (
+                <span className="flex min-w-0" aria-hidden>
+                  <span className="truncate">/{link.code.slice(0, -6)}</span>
+                  <span className="shrink-0">{link.code.slice(-6)}</span>
+                </span>
+              ) : (
+                <span className="block truncate">/{link.code}</span>
+              )}
+            </Button>
             {link.passwordProtected && (
               <span title="Password protected" className="shrink-0 text-muted-foreground">
                 <Lock className="size-3.5" />
                 <span className="sr-only">Password protected</span>
               </span>
             )}
-            <div className="md:hidden">
+            <div className="ml-auto shrink-0 md:hidden">
               <CopyLink compact code={link.code} />
             </div>
           </div>
-          {(link.title ?? '').trim().toLowerCase() !== link.code.toLowerCase() && <InlineTitle link={link} refresh={actions.refresh} />}
+          {(link.title ?? '').trim().toLowerCase() !== link.code.toLowerCase() && (
+            <InlineTitle link={link} refresh={actions.refresh} />
+          )}
         </div>
         <div className="flex min-w-0 items-center gap-2 md:max-lg:gap-1">
           <a
@@ -871,23 +975,23 @@ function LinkIdentity({ link, actions, owner }: { link: LinkRow; actions: RowAct
             >
               <path d="M2 2h5a2 2 0 0 1 0 4H5a2.5 2.5 0 0 0 0 5h9m-3-3 3 3-3 3" />
             </svg>
-            <span className="shrink-0 md:hidden">
-              <SiteIcon small url={link.url} />
-            </span>
+
             <span className="truncate">{displayUrl(link.url)}</span>
           </a>
           {link.tags.length > 0 && (
             <div className="hidden shrink-0 flex-wrap gap-1 md:flex md:max-lg:max-w-[28%] lg:max-w-[48%]">
               {link.tags.map((t) => (
-                <button
+                <Button
+                  variant="secondary"
+                  size="content"
                   key={t}
                   type="button"
                   onClick={() => actions.filterByTag(t)}
                   title={`Filter by ${t}`}
-                  className="max-w-full cursor-pointer truncate rounded-md bg-secondary px-1.5 py-0.5 text-[11px] font-medium text-secondary-foreground transition-colors hover:bg-secondary/70 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                  className="block max-w-full cursor-pointer truncate whitespace-nowrap rounded-full bg-secondary px-1.5 py-0.5 text-[11px] font-medium text-secondary-foreground transition-colors hover:bg-secondary/70 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                 >
                   {t}
-                </button>
+                </Button>
               ))}
             </div>
           )}
@@ -913,8 +1017,13 @@ function LinkCard({
 }) {
   const state = linkState(link)
   return (
-    <li className={cn('group flex gap-3 px-4 py-2 transition-colors', selected && 'bg-muted/60')}>
-      <Checkbox className="mt-3" checked={selected} onChange={onToggle} aria-label={`Select /${link.code}`} />
+    <li
+      className={cn(
+        'group flex gap-3 px-4 py-2 transition-colors [content-visibility:auto] [contain-intrinsic-size:auto_150px]',
+        selected && 'bg-muted/60',
+      )}
+    >
+      <Checkbox className="mt-3" checked={selected} onCheckedChange={onToggle} aria-label={`Select /${link.code}`} />
       <div className="grid min-w-0 flex-1 grid-cols-1 gap-1">
         <div className="relative">
           <div className="min-w-0 flex-1">
@@ -935,14 +1044,16 @@ function LinkCard({
               </span>
             )}
             {link.tags.slice(0, 3).map((tag) => (
-              <button
+              <Button
+                variant="secondary"
+                size="content"
                 key={tag}
                 type="button"
-                className="max-w-full truncate rounded bg-secondary px-1.5 py-0.5 text-xs text-secondary-foreground"
+                className="block max-w-full truncate whitespace-nowrap rounded-full bg-secondary px-1.5 py-0.5 text-xs text-secondary-foreground"
                 onClick={() => actions.filterByTag(tag)}
               >
                 {tag}
-              </button>
+              </Button>
             ))}
           </div>
         )}
@@ -953,16 +1064,16 @@ function LinkCard({
               <StateNote link={link} state={state} />
             </span>
             <span className="flex items-center gap-2">
-            <Link
-              to="/dashboard/links/$code"
-              params={{ code: link.code }}
-              className="ml-auto flex items-center gap-1 text-[13px] text-foreground hover:text-primary"
-            >
-              <BarChart3 className="size-4" />
-              <ClickUsage count={link.clickCount} max={link.maxClicks} />
-              <span className="hidden min-[380px]:inline">total</span> {link.clickCount === 1 ? 'click' : 'clicks'}
-            </Link>
-            <ChevronRight className="size-4 group-open/details:rotate-90" />
+              <Link
+                to="/dashboard/links/$code"
+                params={{ code: link.code }}
+                className="ml-auto flex items-center gap-1 text-[13px] text-foreground hover:text-primary"
+              >
+                <BarChart3 className="size-4" />
+                <ClickUsage count={link.clickCount} max={link.maxClicks} />
+                <span className="hidden min-[380px]:inline">total</span> {link.clickCount === 1 ? 'click' : 'clicks'}
+              </Link>
+              <ChevronRight className="size-4 group-open/details:rotate-90" />
             </span>
             <span className="sr-only">Details</span>
           </summary>
@@ -989,7 +1100,13 @@ function RowMenu({ link, actions, mobile = false }: { link: LinkRow; actions: Ro
       icon: actions.edit ? Pencil : Info,
       run: actions.edit ?? actions.open,
     },
-    { label: 'History and monitoring', icon: History, run: actions.edit ? () => window.location.assign('/dashboard/workspaces?org=&id='+encodeURIComponent(link.id)) : undefined },
+    {
+      label: 'History and monitoring',
+      icon: History,
+      run: actions.edit
+        ? () => window.location.assign('/dashboard/workspaces?org=&id=' + encodeURIComponent(link.id))
+        : undefined,
+    },
     { label: 'Copy short link', icon: Copy, run: actions.copy },
     { label: 'QR code', icon: QrCode, run: actions.qr },
     { label: paused ? 'Resume link' : 'Pause link', icon: paused ? Play : Pause, run: actions.togglePause },
@@ -1000,7 +1117,7 @@ function RowMenu({ link, actions, mobile = false }: { link: LinkRow; actions: Ro
     <Button
       variant="ghost"
       size="icon"
-      className="size-11 shrink-0 border bg-card text-foreground/80 md:size-8"
+      className="size-11 shrink-0 border bg-card text-foreground/80 md:size-10"
       aria-label={`Actions for /${link.code}`}
     >
       <MoreHorizontal />
@@ -1036,7 +1153,7 @@ function RowMenu({ link, actions, mobile = false }: { link: LinkRow; actions: Ro
                     <Icon /> {label}
                   </Button>
                 </DialogClose>
-              )
+              ),
           )}
         </DialogContent>
       </Dialog>
@@ -1046,15 +1163,21 @@ function RowMenu({ link, actions, mobile = false }: { link: LinkRow; actions: Ro
     <DropdownMenu>
       <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
       <DropdownMenuContent>
-        <DropdownMenuItem asChild>{analytics}</DropdownMenuItem>
-        {items.map(
-          ({ label, icon: Icon, run, destructive }) =>
-            run && (
-              <DropdownMenuItem key={label} destructive={destructive} onSelect={() => run(link)}>
-                <Icon /> {label}
-              </DropdownMenuItem>
-            )
-        )}
+        <DropdownMenuGroup>
+          <DropdownMenuItem asChild>{analytics}</DropdownMenuItem>
+          {items.map(
+            ({ label, icon: Icon, run, destructive }) =>
+              run && (
+                <DropdownMenuItem
+                  key={label}
+                  variant={destructive ? 'destructive' : 'default'}
+                  onSelect={() => run(link)}
+                >
+                  <Icon /> {label}
+                </DropdownMenuItem>
+              ),
+          )}
+        </DropdownMenuGroup>
       </DropdownMenuContent>
     </DropdownMenu>
   )
@@ -1079,18 +1202,25 @@ function SortableHead({
   const Icon = !active ? ArrowUpDown : asc ? ArrowUp : ArrowDown
   return (
     <TableHead className={className} aria-sort={active ? (asc ? 'ascending' : 'descending') : undefined}>
-      <button
+      <Button
+        variant="ghost"
+        size="content"
         type="button"
         onClick={() => onSort(sortKeyName)}
         className={cn(
-          'group/sort inline-flex align-middle cursor-pointer items-center gap-1 rounded-sm hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
+          'group/sort inline-flex w-full whitespace-nowrap justify-start align-middle cursor-pointer items-center gap-1 rounded-sm hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
           className.includes('text-right') && 'flex-row-reverse',
-          active && 'text-foreground'
+          active && 'text-foreground',
         )}
       >
         {label}
-        <Icon className={cn('size-3.5', !active && 'opacity-0 transition-opacity group-hover/sort:opacity-60')} />
-      </button>
+        <Icon
+          className={cn(
+            'size-3.5',
+            !active && 'opacity-40 group-hover/sort:opacity-100 group-focus-visible/sort:opacity-100',
+          )}
+        />
+      </Button>
     </TableHead>
   )
 }
@@ -1107,26 +1237,32 @@ function EmptyState({
   onCreate: () => void
 }) {
   return (
-    <div className="grid justify-items-center gap-3 px-6 py-12 text-center">
-      {filtered && <SearchX aria-hidden className="size-6 text-muted-foreground" />}
-      <div className="grid gap-1">
-        <h2 className="font-medium">
+    <Empty className="py-16">
+      <EmptyHeader>
+        <EmptyMedia variant="icon">{filtered ? <SearchX /> : <Link2 />}</EmptyMedia>
+        <EmptyTitle>
           {filtered ? 'No links match your filters' : readOnly ? 'Nothing shared yet' : 'Create your first short link'}
-        </h2>
-        <p className="max-w-sm text-sm text-muted-foreground">
+        </EmptyTitle>
+        <EmptyDescription>
           {filtered
             ? 'Try a different search, status, or tag.'
             : readOnly
               ? 'No links have been shared with this account.'
-              : 'Paste a long URL in the field above and press Enter. Its clicks show up here.'}
-        </p>
-      </div>
+              : 'Paste a URL above to shorten it, or choose a custom address and set access rules.'}
+        </EmptyDescription>
+      </EmptyHeader>
       {filtered ? (
-        <Button variant="outline" size="sm" onClick={onClear}>
+        <Button variant="outline" onClick={onClear}>
           Clear filters
         </Button>
-      ) : null}
-    </div>
+      ) : (
+        !readOnly && (
+          <Button variant="outline" onClick={onCreate}>
+            Customize a link
+          </Button>
+        )
+      )}
+    </Empty>
   )
 }
 
@@ -1154,7 +1290,7 @@ function BulkBar({
       <div
         role="toolbar"
         aria-label="Bulk actions"
-        className="pointer-events-auto flex items-center gap-1 rounded-xl border bg-popover p-1.5 text-popover-foreground shadow-xl"
+        className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-1 rounded-xl border bg-popover p-1.5 text-popover-foreground shadow-xl"
       >
         <span className="px-2 text-sm font-medium tabular-nums">{count} selected</span>
         <span className="mx-1 h-5 w-px bg-border" aria-hidden />

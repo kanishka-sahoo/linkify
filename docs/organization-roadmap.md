@@ -1,6 +1,6 @@
 # Linkify unified product roadmap
 
-**Next releases** — [Phases 7–17](product-roadmap.md) cover QR and bio studios, secure sharing, integrations, internal shortcuts, campaigns, intelligence, automation, website analytics and plugins.
+**Related roadmap** — [Phases 7–17](product-roadmap.md) cover QR and bio studios, secure sharing, integrations, internal shortcuts, campaigns, intelligence, automation, website analytics and plugins.
 
 **Status** — Phases 0–6 have implementations available for local evaluation. See [workspaces](workspaces.md), [operations](operations.md) and [controlled changes and recovery](controlled-changes.md) for deployment, exercised scenarios and remaining release checks. The acceptance criteria below are release targets. Live hosting, enterprise identity providers, physical mobile devices and production load still require validation.
 
@@ -38,7 +38,7 @@ A person can paste a URL and copy a short link immediately. A company can use th
 | Delegate to departments | Add teams, team-owned links and team roles | Custom roles, SSO, approval workflows |
 | Administer thousands of people | Add bulk provisioning, identity sync and access reviews as needed | Any unused integrations or automation |
 
-Keep one product and one permission system. These are examples, not editions or mutually exclusive modes. Show the workspace switcher only when there is a choice. Remember the active workspace, label it in creation and bulk actions, and never silently move personal links. Keep quick creation to paste and Enter using the visible workspace default.
+Keep one product and one permission system. These are examples, not editions or mutually exclusive modes. Keep the workspace switcher in a consistent location so a personal user can also find **Start or join a team**. Keep the active workspace visible during creation and bulk actions, and never silently move personal links. Keep quick creation to paste and Enter using the visible workspace default.
 
 ### Optional capabilities
 
@@ -178,7 +178,7 @@ See [Operations](operations.md) for the phase 3 and 4 deployment guide, supporte
 | --- | --- |
 | [Dashboard](../src/lib/links.ts) and link CSV | Lists and client-side exports use personal view scope. Inline edits, lifecycle changes, transfers, deletes and import replacements apply action predicates at write time. Global code collision checks only need IDs |
 | [REST and MCP service](../src/lib/link-service.ts) and [MCP tools](../src/lib/mcp-tools.ts) | Existing credential scopes still apply. List, lookup, writes, stats and logs use workspace and action predicates. Overview totals join authorized links even for instance admins |
-| [Click CSV](../src/routes/api/links.$code.clicks.ts) and [QR](../src/routes/api/qr/$code.ts) | Require session and account checks, then scoped export plus log permission for CSV or view permission for QR. Guest exports stay redacted |
+| [Click CSV](../src/routes/api/links.$code.clicks.ts) and [QR](../src/routes/api/qr/$code.ts) | Click CSV requires a session and account checks. Organization exports require both export and log access. Guest exports stay redacted. QR downloads require link view access through a session or a workspace-bound API key with `links:read` for both PNG and SVG |
 | [Account handover](../src/lib/users.ts) | Counts and transfers use the personal owner ID, which is null on organization rows |
 | [Redirect](../src/routes/$code.ts) | GET and POST share the [decision evaluator](../src/lib/link-domain.ts). Restricted links check current access before prompts, fallback or logging |
 | [Organization query](../src/lib/link-access.ts) | Active membership gates team, steward and direct grants. Organization administration does not automatically grant destination or analytics access |
@@ -282,6 +282,7 @@ Use the same scenarios in release demos, regression tests and operator documenta
 
 | Scenario | Evidence of success |
 | --- | --- |
+| Personal link management | Search beyond the initial 12 results, expand the list, open a long code on mobile and verify that the full URL is copied. Check both [QR download formats](qr-studio.md#quick-downloads) with Studio disabled |
 | Solo publisher | A fresh install creates a QR link in one step. History and rollback work without analytics, an organization or a scheduled runner |
 | Internal directory | An employee finds `/oncall`, a contractor loses access at expiry and the team retains ownership after offboarding. No identity provider is required |
 | Documentation migration | A pull request identifies affected links and print placements. The CLI and MCP show the same diff. A reviewer simulates it, approves it and can restore the old destinations |

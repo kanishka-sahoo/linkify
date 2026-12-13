@@ -1,3 +1,7 @@
+import { DashboardSkeleton } from '~/components/route-status'
+import { useDecision } from '~/components/confirm-dialog'
+import { Checkbox } from '~/components/ui/checkbox'
+import { NativeSelect } from '~/components/ui/native-select'
 import { LinkImpact } from '~/components/link-impact'
 import { StudioSwitch, Features, Chart } from '~/components/workspace-growth'
 import { Operations } from '~/components/operations'
@@ -70,6 +74,7 @@ function download(name: string, text: string) {
 }
 const date = (v: Date) => new Date(v).toLocaleString()
 function Workspaces() {
+  const { decide } = useDecision()
   const { user, shortBase } = Route.useRouteContext()
   const [data, setData] = useState<Data>()
   const [loc, setLoc] = useState<{ org: string; id: string; [key: string]: string }>()
@@ -186,12 +191,16 @@ function Workspaces() {
         </Link>
       </div>
     )
-  if (!data || !loc) return <p role="status">Loading workspace…</p>
+  if (!data || !loc) return <DashboardSkeleton />
   const { current: w, manage, detail: l } = data
   const org = loc.org
   const run: Run = async (action, values = {}) => {
     if (busy) return
-    if (action === 'assign' && !confirm('Change who manages this link? You may lose access.')) return
+    if (
+      action === 'assign' &&
+      !(await decide('Change manager', true, 'Change who manages this link? You may lose access.'))
+    )
+      return
     setBusy(true)
     setSecret('')
     async function send(operation: string, fields: Fields) {
@@ -212,14 +221,16 @@ function Workspaces() {
             ? 'The code stays the same. Sign-in becomes required. Click history and placements move with the link. Previous revisions, monitoring and personal guest access are removed.'
             : 'You will take over unassigned links. Team links stay with their teams. Membership, grants and workspace credentials will be removed.'
         if (
-          !confirm(
+          !(await decide(
+            action === 'transfer' ? 'Transfer link' : 'Remove member',
+            true,
             note +
               '\n\n' +
               Object.entries(counts)
                 .map(([k, v]) => k + ' — ' + v)
                 .join('\n') +
               '\n\nContinue?',
-          )
+          ))
         )
           return
         if (action === 'transfer') values.revision = String(counts.revision)
@@ -229,20 +240,36 @@ function Workspaces() {
         const summary = affected
           .map((row: { name: string; remaining: string[] }) => row.name + ' — ' + (row.remaining.join(', ') || 'none'))
           .join('\n')
-        if (!confirm('Revoke this grant? Remaining permissions after revocation\n' + summary)) return
+        if (
+          !(await decide('Revoke grant', true, 'Revoke this grant? Remaining permissions after revocation\n' + summary))
+        )
+          return
       }
       if (
         action === 'restore' &&
-        !confirm(
+        !(await decide(
+          'Restore revision',
+          false,
           'Restore this configuration as a new revision? Current permissions, privacy and password will stay in place.',
-        )
+        ))
       )
         return
       if (action === 'audience' && values.audience === 'public') {
-        if (!confirm('Anyone with this URL will be able to follow the link. Publish publicly?')) return
+        if (
+          !(await decide(
+            'Publish publicly',
+            false,
+            'Anyone with this URL will be able to follow the link. Publish publicly?',
+          ))
+        )
+          return
         values.confirm = 'yes'
       }
-      if (action === 'delete' && !confirm('Permanently delete this link and its analytics?')) return
+      if (
+        action === 'delete' &&
+        !(await decide('Delete link', true, 'Permanently delete this link and its analytics?'))
+      )
+        return
       const result = await send(action, values)
       if (result.org) {
         window.location.assign('/dashboard/workspaces?org=' + encodeURIComponent(result.org))
@@ -348,11 +375,11 @@ function Workspaces() {
   )
   if (tab === 'Recent') filtered.sort((a, b) => recent.indexOf(a.id) - recent.indexOf(b.id))
   return (
-    <fieldset disabled={busy} className="min-w-0 space-y-5 text-sm">
+    <fieldset disabled={busy} className="flex min-w-0 flex-col gap-5 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className={line}>
           {w && <Building2 className="size-5 shrink-0 text-primary" />}
-          <h1 className="min-w-0 break-all text-xl font-semibold tracking-tight">
+          <h1 className="min-w-0 wrap-anywhere text-3xl font-semibold tracking-tight">
             {setup ? 'Start or join a team' : (w?.name ?? (tab === 'Links' ? 'History & monitoring' : label(tab)))}
           </h1>
           {w && <span className="text-muted-foreground">{w.role}</span>}
@@ -416,22 +443,24 @@ function Workspaces() {
           {!setup && (
             <nav aria-label="Workspace sections" className="flex items-center gap-x-4 border-b sm:flex-wrap">
               {pinned.map((name, i) => (
-                <button
+                <Button
+                  variant="ghost"
+                  size="content"
                   key={name}
                   aria-pressed={tab === name}
                   onClick={() => openTab(name)}
                   className={
                     (i < 2 ? 'flex' : 'hidden sm:flex') +
-                    ' cursor-pointer items-center gap-1.5 whitespace-nowrap border-b-2 py-3 font-medium ' +
-                    (tab === name ? 'border-primary text-primary' : 'border-transparent text-muted-foreground')
+                    ' rounded-none cursor-pointer items-center gap-1.5 whitespace-nowrap border-0 border-b-2 py-3 font-medium ' +
+                    (tab === name ? 'border-b-primary text-primary' : 'border-transparent text-muted-foreground')
                   }
                 >
                   {name === 'People & teams' && <Users className="size-4" />}
                   {label(name)}
-                </button>
+                </Button>
               ))}
-              <select
-                className="ml-auto min-w-0 max-w-36 cursor-pointer truncate bg-transparent py-2 font-medium text-primary sm:hidden"
+              <NativeSelect
+                className="ml-auto min-w-0 max-w-36 sm:hidden"
                 aria-label="Workspace view"
                 value={pinned.slice(0, 2).includes(tab) ? '' : tab}
                 onChange={(e) => openTab(e.target.value)}
@@ -444,10 +473,10 @@ function Workspaces() {
                     {label(t)}
                   </option>
                 ))}
-              </select>
+              </NativeSelect>
               {more.some((t) => t !== tab) && (
-                <select
-                  className="hidden w-16 cursor-pointer bg-transparent py-2 font-medium text-muted-foreground sm:block"
+                <NativeSelect
+                  className="hidden w-28 sm:block"
                   aria-label="More workspace views"
                   value=""
                   onChange={(e) => openTab(e.target.value)}
@@ -462,7 +491,7 @@ function Workspaces() {
                         {label(t)}
                       </option>
                     ))}
-                </select>
+                </NativeSelect>
               )}
             </nav>
           )}
@@ -490,27 +519,27 @@ function Workspaces() {
                     placeholder="Name or exact email"
                     className="max-w-56"
                   />
-                  <select className={field} name="role" aria-label="Filter by role">
+                  <NativeSelect className="w-full" name="role" aria-label="Filter by role">
                     <option value="">All roles</option>
                     {['owner', 'admin', 'member', 'guest'].map((r) => (
                       <option key={r}>{r}</option>
                     ))}
-                  </select>
+                  </NativeSelect>
                   {w.multiple && (
-                    <select className={field} name="team" aria-label="Filter by team">
+                    <NativeSelect className="w-full" name="team" aria-label="Filter by team">
                       <option value="">All teams</option>
                       {data.groups.map((g) => (
                         <option key={g.id} value={g.id}>
                           {g.name}
                         </option>
                       ))}
-                    </select>
+                    </NativeSelect>
                   )}
-                  <select className={field} name="state" aria-label="Filter by status">
+                  <NativeSelect className="w-full" name="state" aria-label="Filter by status">
                     <option value="">Any status</option>
                     <option>active</option>
                     <option>suspended</option>
-                  </select>
+                  </NativeSelect>
                   <Button>Find people</Button>
                   {pages('memberAfter', data.memberNext)}
                 </form>
@@ -579,7 +608,7 @@ function Workspaces() {
                       </p>
                     ))}
                   <Form action="assign" run={run} label="Assign">
-                    <select className={field} required name="id" aria-label="Link to reassign">
+                    <NativeSelect className="w-full" required name="id" aria-label="Link to reassign">
                       {data.inventory.map((x) => (
                         <option key={x.id} value={x.id}>
                           {x.requested ? 'Requested · ' : ''}/{x.code} ·{' '}
@@ -588,8 +617,8 @@ function Workspaces() {
                             'Unassigned'}
                         </option>
                       ))}
-                    </select>
-                    <select className={field} name="user" aria-label="New steward">
+                    </NativeSelect>
+                    <NativeSelect className="w-full" name="user" aria-label="New steward">
                       {data.members
                         .filter((m) => m.role !== 'guest' && !m.suspended)
                         .map((m) => (
@@ -597,15 +626,15 @@ function Workspaces() {
                             {m.name}
                           </option>
                         ))}
-                    </select>
-                    <select className={field} name="team" aria-label="New team">
+                    </NativeSelect>
+                    <NativeSelect className="w-full" name="team" aria-label="New team">
                       <option value="">Use selected person</option>
                       {data.groups.map((t) => (
                         <option key={t.id} value={t.id}>
                           {t.name}
                         </option>
                       ))}
-                    </select>
+                    </NativeSelect>
                   </Form>
                 </Section>
                 <Section title="Recent activity">
@@ -635,8 +664,8 @@ function Workspaces() {
                       />
                       <Input name="code" placeholder="Custom code" className="max-w-40" />
                       {data.roster.some((r) => r.userId === user.id && r.role !== 'viewer') && (
-                        <select
-                          className={field}
+                        <NativeSelect
+                          className="w-full"
                           name="team"
                           aria-label="Link steward"
                           defaultValue={!w.multiple ? data.groups[0]?.id : undefined}
@@ -651,7 +680,7 @@ function Workspaces() {
                                 {t.name}
                               </option>
                             ))}
-                        </select>
+                        </NativeSelect>
                       )}
                       <Input name="title" placeholder="Title" className="max-w-44" />
                     </Form>
@@ -678,15 +707,19 @@ function Workspaces() {
                 {pages('after', data.next)}
                 {filtered.map((x) => (
                   <div key={x.id} className="flex items-center gap-2">
-                    <button
+                    <Button
+                      variant="ghost"
+                      size="content"
                       aria-label={'Favorite /' + x.code}
                       aria-pressed={saved.includes(x.id)}
-                      className="cursor-pointer p-1 text-muted-foreground"
+                      className="size-10 cursor-pointer p-1 text-muted-foreground"
                       onClick={() => favorite(x.id)}
                     >
                       <Star className={saved.includes(x.id) ? 'size-4 fill-amber-400 text-amber-500' : 'size-4'} />
-                    </button>
-                    <button
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="content"
                       className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 py-4 text-left hover:text-primary"
                       onClick={() => go(org, x.id)}
                     >
@@ -705,7 +738,7 @@ function Workspaces() {
                         {x.status === 'paused' ? 'Paused' : w ? x.audience : 'Personal'}
                       </span>
                       <ChevronRight className="size-4" />
-                    </button>
+                    </Button>
                   </div>
                 ))}
                 {!filtered.length && (
@@ -751,10 +784,10 @@ function People({ data, run }: Props) {
         <Section title="Invite an existing account">
           <Form label="Create invitation" action="invite" run={run}>
             <Input required type="email" placeholder="Account email" name="email" className="max-w-xs" />
-            <select className={field} name="role" aria-label="Invitation role">
+            <NativeSelect className="w-full" name="role" aria-label="Invitation role">
               <option>member</option>
               <option>guest</option>
-            </select>
+            </NativeSelect>
           </Form>
           {data.pending.map((p) => (
             <div key={p.id} className={line}>
@@ -778,11 +811,11 @@ function People({ data, run }: Props) {
             </span>
             {current?.role === 'owner' && m.role !== 'guest' && (
               <Form action="member" run={run} extra={{ user: m.id }} label="Set role">
-                <select aria-label={'Role for ' + m.name} className={field} name="role" defaultValue={m.role}>
+                <NativeSelect aria-label={'Role for ' + m.name} className="w-full" name="role" defaultValue={m.role}>
                   <option>member</option>
                   <option>admin</option>
                   <option>owner</option>
-                </select>
+                </NativeSelect>
               </Form>
             )}
             {manage && m.id !== uid && (current?.role === 'owner' || m.role !== 'owner') && (
@@ -806,14 +839,16 @@ function People({ data, run }: Props) {
         )}
         {groups.map((g) => (
           <div key={g.id}>
-            <button
+            <Button
+              variant="link"
+              size="content"
               type="button"
               className="font-medium hover:underline"
               aria-expanded={expanded === g.id}
               onClick={() => setExpanded(expanded === g.id ? '' : g.id)}
             >
               {g.name}
-            </button>
+            </Button>
             <p className="my-2 text-muted-foreground">
               {roster
                 .filter((r) => r.teamId === g.id && members.some((m) => m.id === r.userId))
@@ -840,17 +875,17 @@ function People({ data, run }: Props) {
                 <summary className="cursor-pointer text-primary">Team shortcuts</summary>
                 <Form action="teamTools" run={run} extra={{ team: g.id }} label="Save team shortcuts">
                   <label className="py-2">
-                    <input type="checkbox" name="tools" defaultChecked={g.tools} /> Pin Operations for this team
+                    <Checkbox name="tools" defaultChecked={g.tools} /> Pin Operations for this team
                   </label>
                   <label>
-                    <input type="checkbox" name="studioPin" defaultChecked={g.studioPin} /> Pin QR Studio when enabled
+                    <Checkbox name="studioPin" defaultChecked={g.studioPin} /> Pin QR Studio when enabled
                   </label>
                 </Form>
               </details>
             )}
             {led.includes(g) && (expanded === g.id || groups.length < 10) && (
               <Form run={run} action="teamMember" label="Update team" extra={{ team: g.id }}>
-                <select className={field} name="user" aria-label="Team member">
+                <NativeSelect className="w-full" name="user" aria-label="Team member">
                   {members
                     .filter((m) => m.role !== 'guest')
                     .map((m) => (
@@ -858,13 +893,13 @@ function People({ data, run }: Props) {
                         {m.name}
                       </option>
                     ))}
-                </select>
-                <select className={field} name="role" aria-label="Team role">
+                </NativeSelect>
+                <NativeSelect className="w-full" name="role" aria-label="Team role">
                   <option>viewer</option>
                   <option>editor</option>
                   <option>lead</option>
                   <option>remove</option>
-                </select>
+                </NativeSelect>
               </Form>
             )}
           </div>
@@ -945,10 +980,10 @@ function Inspector({ data, run, base }: Props & { base: string }) {
               className="min-w-52 flex-1"
             />
             <Input name="title" defaultValue={l.title ?? ''} placeholder="Title" className="max-w-48" />
-            <select name="status" aria-label="Status" className={field} defaultValue={l.status}>
+            <NativeSelect name="status" aria-label="Status" className="w-full" defaultValue={l.status}>
               <option>active</option>
               <option>paused</option>
-            </select>
+            </NativeSelect>
           </Form>
         ) : (
           l.url && <p className="break-all text-muted-foreground">{l.url}</p>
@@ -958,21 +993,21 @@ function Inspector({ data, run, base }: Props & { base: string }) {
         <>
           <Section title="Sharing">
             <Form action="audience" label="Update audience" run={run}>
-              <select aria-label="Who can open" className={field} name="audience" defaultValue={l.audience}>
+              <NativeSelect aria-label="Who can open" className="w-full" name="audience" defaultValue={l.audience}>
                 <option value="private">Selected people and teams</option>
                 <option value="members">Organization members</option>
                 {(manage || can('publish') || l.audience === 'public') && (
                   <option value="public">Anyone with the URL</option>
                 )}
-              </select>
+              </NativeSelect>
               {w.directory && (
                 <label>
-                  <input name="listed" type="checkbox" defaultChecked={l.listed} /> List in directory
+                  <Checkbox name="listed" defaultChecked={l.listed} /> List in directory
                 </label>
               )}
             </Form>
             <Form run={run} action="grant" label="Grant access">
-              <select className={field} name="recipient" aria-label="Recipient">
+              <NativeSelect className="w-full" name="recipient" aria-label="Recipient">
                 {members.map((m) => (
                   <option key={m.id} value={m.id}>
                     {m.name} · {m.role}
@@ -983,8 +1018,8 @@ function Inspector({ data, run, base }: Props & { base: string }) {
                     Team · {g.name}
                   </option>
                 ))}
-              </select>
-              <select className={field} name="permission" aria-label="Permission">
+              </NativeSelect>
+              <NativeSelect className="w-full" name="permission" aria-label="Permission">
                 {w.role === 'owner' &&
                   data.roles.map((r) => (
                     <option key={r.id} value={'role:' + r.id}>
@@ -1000,9 +1035,9 @@ function Inspector({ data, run, base }: Props & { base: string }) {
                 ].map((p) => (
                   <option key={p}>{p}</option>
                 ))}
-              </select>
+              </NativeSelect>
               <label>
-                Until <input className={field} name="expires" type="datetime-local" />
+                Until <Input className={field} name="expires" type="datetime-local" />
               </label>
             </Form>
             <p className="text-muted-foreground">
@@ -1022,8 +1057,8 @@ function Inspector({ data, run, base }: Props & { base: string }) {
             ))}
             <details>
               <summary className="cursor-pointer font-medium">Why does someone have access?</summary>
-              <select
-                className={field + ' my-3'}
+              <NativeSelect
+                className="my-3"
                 aria-label="Inspect member"
                 value={person}
                 onChange={(e) => setPerson(e.target.value)}
@@ -1033,7 +1068,7 @@ function Inspector({ data, run, base }: Props & { base: string }) {
                     {m.name}
                   </option>
                 ))}
-              </select>
+              </NativeSelect>
               {member?.suspended ? (
                 'Membership suspended'
               ) : (
@@ -1079,7 +1114,7 @@ function Inspector({ data, run, base }: Props & { base: string }) {
               </p>
             ))}
           <Form action="assign" run={run} label="Assign">
-            <select className={field} name="user" aria-label="Steward">
+            <NativeSelect className="w-full" name="user" aria-label="Steward">
               {members
                 .filter((m) => m.role !== 'guest')
                 .map((m) => (
@@ -1087,15 +1122,15 @@ function Inspector({ data, run, base }: Props & { base: string }) {
                     {m.name}
                   </option>
                 ))}
-            </select>
-            <select className={field} name="team" aria-label="Responsible team">
+            </NativeSelect>
+            <NativeSelect className="w-full" name="team" aria-label="Responsible team">
               <option value="">Use selected person</option>
               {groups.map((t) => (
                 <option key={t.id} value={t.id}>
                   {t.name}
                 </option>
               ))}
-            </select>
+            </NativeSelect>
           </Form>
         </Section>
       )}
@@ -1203,12 +1238,12 @@ function Inspector({ data, run, base }: Props & { base: string }) {
                   />
                   <Input type="url" name="webhook" placeholder="Notification webhook (HTTPS)" className="max-w-xs" />
                   <label>
-                    <input name="archive" type="checkbox" defaultChecked={l.monitor?.archive ?? false} /> Permit
-                    preservation of this public page on the configured archive
+                    <Checkbox name="archive" defaultChecked={l.monitor?.archive ?? false} /> Permit preservation of this
+                    public page on the configured archive
                   </label>
                   <label>
-                    <input name="autoReturn" type="checkbox" defaultChecked={l.monitor?.autoReturn ?? true} /> Return
-                    after two successes
+                    <Checkbox name="autoReturn" defaultChecked={l.monitor?.autoReturn ?? true} /> Return after two
+                    successes
                   </label>
                 </Form>
               </details>
@@ -1247,7 +1282,7 @@ function Inspector({ data, run, base }: Props & { base: string }) {
           {!w && data.all.some((x) => x.role !== 'guest') && (
             <Section title="Move to an organization">
               <Form action="transfer" run={run} label="Review transfer">
-                <select className={field} name="org" aria-label="Organization">
+                <NativeSelect className="w-full" name="org" aria-label="Organization">
                   {data.all
                     .filter((x) => x.role !== 'guest')
                     .map((x) => (
@@ -1255,7 +1290,7 @@ function Inspector({ data, run, base }: Props & { base: string }) {
                         {x.name}
                       </option>
                     ))}
-                </select>
+                </NativeSelect>
               </Form>
             </Section>
           )}

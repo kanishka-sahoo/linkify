@@ -1,5 +1,7 @@
+import { InputGroup, InputGroupAddon, InputGroupInput } from './ui/input-group'
+import { Spinner } from './ui/spinner'
 import { useEffect, useRef, useState } from 'react'
-import { LoaderCircle, Plus, QrCode, SlidersHorizontal, X } from 'lucide-react'
+import { Plus, QrCode, SlidersHorizontal, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { createLink, type SafeLink } from '~/lib/links'
 import { BrandMark } from './auth-shell'
@@ -26,8 +28,7 @@ export function QuickLink({
 }) {
   const host = useShortBase().replace(/^https?:\/\//, '')
   const [busy, setBusy] = useState(false)
-  const style =
-    'flex flex-wrap items-center gap-2 rounded-2xl border border-primary/25 bg-card p-3 shadow-[0_3px_12px_-5px_rgb(48_76_204_/_0.18)] dark:shadow-none focus-within:ring-2 focus-within:ring-primary'
+  const style = 'quick-link flex flex-wrap items-center gap-2 rounded-xl border bg-card p-2.5 sm:p-3'
   if (result)
     return (
       <div key={result.id} className={style + ' shortened'}>
@@ -86,31 +87,36 @@ export function QuickLink({
         }
       }}
     >
-      <svg
-        viewBox="0 0 56 32"
-        aria-hidden
-        className="ml-1 hidden h-6 w-10 text-primary sm:block"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      >
-        <path d="M6 6h32a5 5 0 0 1 0 10H15a5 5 0 0 0 0 10h36m-4-4 4 4-4 4" />
-        <circle cx="5" cy="6" r="3" fill="var(--card)" />
-      </svg>
-      <input
-        id="quick-url"
-        className="h-10 min-w-0 flex-1 px-2 text-base outline-none placeholder:text-muted-foreground"
-        type="url"
-        required
-        maxLength={2048}
-        value={url}
-        onChange={(e) => setUrl(e.target.value)}
-        disabled={busy}
-        placeholder="Paste URL"
-        aria-label="Long URL"
-      />
+      <InputGroup className="h-10 min-w-0 flex-1 border-0 shadow-none">
+        <InputGroupAddon className="max-sm:hidden">
+          <svg
+            viewBox="0 0 56 32"
+            aria-hidden
+            className="ml-1 hidden h-7 w-11 sm:block"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path d="M6 3H38a8 8 0 1 1 0 16H15a2 2 0 1 0 0 4H43" opacity=".38" />
+            <path d="M6 9H38a2 2 0 1 1 0 4H15a8 8 0 1 0 0 16H43" opacity=".38" />
+            <path d="M6 6h32a5 5 0 0 1 0 10H15a5 5 0 0 0 0 10h36m-4-4 4 4-4 4" />
+          </svg>
+        </InputGroupAddon>
+        <InputGroupInput
+          id="quick-url"
+          className="h-10 min-w-0 flex-1 px-2 text-base outline-none placeholder:text-muted-foreground"
+          type="url"
+          required
+          maxLength={2048}
+          value={url}
+          onChange={(e) => setUrl(e.target.value)}
+          disabled={busy}
+          placeholder="Paste URL"
+          aria-label="Long URL"
+        />
+      </InputGroup>
       <Button
         variant="ghost"
         type="button"
@@ -123,7 +129,7 @@ export function QuickLink({
         <span className="hidden sm:inline">Options</span>
       </Button>
       <Button className="h-10 px-3 sm:px-6" disabled={busy}>
-        {busy && <LoaderCircle className="motion-safe:animate-spin" />}Shorten
+        {busy && <Spinner data-icon="inline-start" />}Shorten
       </Button>
     </form>
   )
@@ -137,7 +143,7 @@ export function FloatingNewLink({ onNew }: { onNew: () => void }) {
       ([entry]) => {
         setVisible(!entry.isIntersecting && entry.boundingClientRect.top < 100)
       },
-      { rootMargin: '-96px 0px 0px' }
+      { rootMargin: '-96px 0px 0px' },
     )
     observer.observe(marker.current!)
     return () => observer.disconnect()
@@ -146,7 +152,7 @@ export function FloatingNewLink({ onNew }: { onNew: () => void }) {
     <div ref={marker} className="absolute bottom-0 h-px md:hidden">
       {visible && (
         <Button
-          className="fixed right-4 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-30 h-12 rounded-full px-5 shadow-lg"
+          className="motion-safe:animate-rise-in fixed right-4 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-30 h-12 rounded-full px-5 shadow-lg"
           onClick={onNew}
         >
           <Plus />

@@ -42,15 +42,21 @@ export const Route = createFileRoute('/api/qr/$code')({
         const base = process.env.APP_BASE_URL ?? 'http://localhost:3000'
         const color = new URL(request.url).searchParams.get('color')
         const dark = Object.entries(qrColors).find(([name]) => name === color)?.[1] ?? '#000000'
-        const png = await QRCode.toBuffer(`${base}/${code}`, {
+        const options = {
           width: 512,
           margin: 4,
           color: { dark, light: '#ffffff' },
-          errorCorrectionLevel: 'M',
-        })
-        return new Response(new Uint8Array(png), {
+          errorCorrectionLevel: 'M' as const,
+        }
+        const svg = new URL(request.url).searchParams.get('format') === 'svg'
+        const target = `${base}/${code}`
+        const body = svg
+          ? await QRCode.toString(target, { ...options, type: 'svg' })
+          : new Uint8Array(await QRCode.toBuffer(target, options))
+        return new Response(body, {
           headers: {
-            'content-type': 'image/png',
+            'content-type': svg ? 'image/svg+xml' : 'image/png',
+            ...(svg ? { 'content-disposition': `attachment; filename="${code}.svg"` } : {}),
             'cache-control': 'private, no-store',
             'x-content-type-options': 'nosniff',
           },
