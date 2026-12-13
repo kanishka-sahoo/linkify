@@ -4,14 +4,14 @@
 
 # Linkify
 
-**Short links on your own domain, with analytics you can actually read.**
+**Short links on your own domain. Change where they go without reprinting a QR code.**
 
-A self-hosted link shortener for individuals and small teams. Paste a long URL, get a short one,<br>
-and see who clicks it, from where, and when. No third-party tracking, no per-seat pricing.
+Linkify is a self-hosted link manager. Shorten a URL, share it and see where clicks come from.<br>
+When a team depends on a link, give it an owner, test new destinations and review changes before they go live.
 
 [![CI](https://github.com/kanishka-sahoo/linkify/actions/workflows/ci.yml/badge.svg)](https://github.com/kanishka-sahoo/linkify/actions/workflows/ci.yml)
 
-[Features](#features) · [Quick start](#quick-start) · [Deploy](#deploying-to-vercel) · [REST API](#rest-api) · [MCP server](#mcp-server)
+[Quick start](#quick-start) · [Features](#features) · [Workspaces](#workspaces) · [Upgrading](#upgrading-an-existing-installation) · [Deploy](#deploying-to-vercel) · [REST API](#rest-api) · [MCP server](#mcp-server)
 
 <br>
 
@@ -22,14 +22,6 @@ and see who clicks it, from where, and when. No third-party tracking, no per-sea
 <br>
 
 ## Features
-
-### Workspaces and reliable links
-
-Keep using personal links or [set up an organization](docs/workspaces.md) with teams, scoped API keys, internal redirects and a searchable directory. Review and restore earlier destinations, register printed placements, export simple public redirects and opt into health checks and failover. The [operator guide](docs/workspaces.md) covers migrations and worker scheduling.
-
-[Operations](docs/operations.md) covers routing simulation, change sets, dependency discovery, bulk membership, identity sync, Links as Code and encrypted recovery drills.
-
-[Controlled changes and recovery](docs/controlled-changes.md) covers protected publishing, independent review, scheduled changes, historical comparisons, workflow templates, SAML, Terraform and offline redirects.
 
 ### Shorten in one step
 
@@ -62,9 +54,9 @@ Any link can become a QR code in a few colours, downloadable as a PNG. Codes are
 
 <img src="docs/images/qr.webp" alt="A QR code dialog for /handbook with colour choices and a Download PNG button" width="100%">
 
-### Built for small teams
+### Manage accounts and guest access
 
-Admins and members each manage their own links; admins see everyone's, with an owner column. Read-only **guest** accounts let you share analytics for a demo without handing over control. When someone leaves, deactivate them and take over their links in one step.
+Instance administrators create accounts, manage personal links and can take over links when someone leaves. A read-only guest account can view analytics for selected owners. Organization links have their own permissions, even for instance administrators.
 
 <img src="docs/images/users.webp" alt="The Users page with role filters, search, a two-factor warning naming one account, and a table of members, admins and a guest" width="100%">
 
@@ -101,7 +93,7 @@ Every page works at phone width, and dark mode follows your system or a toggle.
 
 **Privacy mode.** Per link, skip storing raw IP, city and user agent. Unique visitors are counted with a keyed hash.
 
-**REST API.** Expiring bearer keys with read, write and stats scopes, scoped to their owner. Link creation is capped at 30 per hour per user.
+**REST API.** Choose a workspace and grant an expiring key read, write or analytics access. Link creation is capped at 30 per hour per user.
 
 **MCP server.** AI assistants such as Claude, ChatGPT, Claude Code and Cursor can create, edit, pause and delete links and read analytics. Connect by signing in with OAuth, or with an API key.
 
@@ -111,14 +103,46 @@ Every page works at phone width, and dark mode follows your system or a toggle.
 </tr>
 </table>
 
+## Workspaces
+
+For personal links, use **Links**. You can shorten URLs, create QR codes and view analytics without setting up an organization or running a background worker.
+
+### Share an internal link
+
+Suppose everyone needs `/oncall`, but only Engineering should change where it goes.
+
+1. Enable two-factor authentication, then open **Workspaces → Personal → Organizations**. Create an organization and invite colleagues under **People & teams**.
+2. Create an Engineering team and assign a lead and editors. Give the team stewardship of `/oncall` and keep the audience set to organization members.
+3. Enable **Directory** in **Administration** and list the link so employees can find it. For a contractor, grant a named organization guest permission to open this link with an expiry date.
+
+Opening a link and editing it are separate permissions. Anyone who follows a redirect can see the final URL, so protect sensitive content at the destination too. The [workspace guide](docs/workspaces.md) explains grants, access reviews and offboarding.
+
+### Change a printed link safely
+
+Imagine `/guide` is printed in 5,000 manuals. Register the print run on the link, then open **Routing, drafts & automation** when the guide moves.
+
+1. Check the recorded placements and references. Scans can miss sources, especially offline copies.
+2. Enter the new destination and simulate a mobile or desktop visit. Compare the draft with an earlier revision without adding clicks.
+3. Save a draft. For a protected link, another manager must review and approve it. Publish immediately or schedule a UTC time.
+4. If the destination is wrong, roll back the change. The short code and printed QR code stay the same. If someone has edited the link since publication, review the newer revision first.
+
+### Optional tools
+
+| Goal | Where to start |
+| --- | --- |
+| Manage a large directory | [Bulk invitations, custom roles, SCIM and OIDC](docs/operations.md) or [SAML and domain verification](docs/controlled-changes.md#identity-domains-and-cleanup) |
+| Catch broken links | [Health checks and failover](docs/workspaces.md) and [one-time workflows](docs/controlled-changes.md#automations) for alerts, reassignment or proposed changes |
+| Manage links from a repository | [Versioned manifests and CLI](docs/operations.md#links-as-code), [Terraform and MCP proposals](docs/controlled-changes.md#mcp-and-terraform) |
+| Prepare for downtime | [Portable exports and signed snapshots](docs/controlled-changes.md#offline-recovery) for eligible public links, plus [encrypted database backups](docs/operations.md) for a full restore |
+
 ## Quick start
 
-You need Node.js and a Postgres database ([Neon](https://neon.tech) works well).
+Use Node.js 24 and PostgreSQL. [Neon](https://neon.tech) is one hosted option.
 
 ```bash
 git clone https://github.com/kanishka-sahoo/linkify.git
 cd linkify
-npm install
+npm ci
 cp .env.example .env   # then fill it in, see below
 npm run db:migrate
 npm run dev
@@ -135,23 +159,29 @@ Open `http://localhost:3000`. You'll be sent to `/setup`. Enter your `SETUP_SECR
 | `BETTER_AUTH_URL` | ✓ | The app's URL (`http://localhost:3000` locally) |
 | `APP_BASE_URL` | ✓ | Public base used to build short URLs and QR codes, no trailing slash |
 | `SETUP_SECRET` | ✓ | At least 32 random characters; needed once to create the first account |
-| `CRON_SECRET` | ✓ | At least 32 random characters; authenticates the daily maintenance job |
+| `CRON_SECRET` | ✓ | At least 32 random characters for cleanup and monitoring jobs |
 | `TRUSTED_IP_HEADER` | | Header your proxy sets with the client IP (default `x-real-ip`, which Vercel sets) |
 | `ANALYTICS_HASH_SECRET` | | Separate HMAC secret for unique-visitor counting; defaults to `BETTER_AUTH_SECRET` |
 | `PASSKEY_RP_NAME` | | Name shown in passkey prompts (default `Linkify`) |
 | `ANALYTICS_RETENTION_DAYS` | | Days of raw click data to keep (default 90) |
 | `AUDIT_RETENTION_DAYS` | | Days of security events to keep (default 365) |
 
-Keep `SETUP_SECRET`, `BETTER_AUTH_SECRET` and `CRON_SECRET` distinct.
+Keep `SETUP_SECRET`, `BETTER_AUTH_SECRET` and `CRON_SECRET` distinct. Set `LINKIFY_ORGANIZATIONS=off` to prevent new organization creation while keeping existing workspaces available. See [.env.example](.env.example) for optional identity, routing and archive settings.
 
 ### Database migrations
 
 Migrations live in `drizzle/` and are committed. To change the schema, edit `src/lib/schema.ts`, run `npm run db:generate` to emit a migration, apply it with `npm run db:migrate`, and commit both. Use migrations for development databases too. A schema push alone omits the membership view, access functions and revision triggers.
 
+### Upgrading an existing installation
+
+Back up PostgreSQL and verify that you can restore it. Run `npm run db:migrate` before starting the new build. Existing links remain personal and receive a baseline revision. Existing API keys and OAuth grants remain personal too.
+
+**Retire old redirect servers before creating organization links.** Older versions do not enforce workspace access rules. If you use OIDC, register `/api/auth/callback/work` on your application origin before switching over. Follow the [deployment and rollback guide](docs/controlled-changes.md#deployment) for the full sequence.
+
 ## Deploying to Vercel
 
 1. Push the repo and import it in Vercel. The framework is detected automatically.
-2. Set every variable from `.env.example` in the project settings, with `APP_BASE_URL` and `BETTER_AUTH_URL` set to your production origin.
+2. Set the [required variables](#configuration) in the project settings, with `APP_BASE_URL` and `BETTER_AUTH_URL` set to your production origin.
 3. Apply migrations to the production database with `npm run db:migrate`, from a controlled release job or an operator shell.
 4. Deploy. Country, city and IP fields fill in automatically from Vercel's request headers.
 
@@ -159,9 +189,13 @@ Normal builds never touch the database, so preview deployments can't migrate pro
 
 `vercel.json` sets browser security headers and schedules `/api/internal/cleanup` daily, authenticated with `CRON_SECRET`. The job rolls the previous day's clicks into the `click_daily` table that analytics read from, then removes expired API keys and rate-limit rows, analytics older than `ANALYTICS_RETENTION_DAYS`, and security events older than `AUDIT_RETENTION_DAYS`.
 
+### Scheduled publishing and monitoring
+
+The included Vercel schedule runs `/api/internal/monitor` once a day. Scheduled drafts publish on the first eligible run after their requested time, which can mean a delay of up to a day. For more frequent checks, run `npm run monitor` on a persistent worker with `APP_BASE_URL` and `CRON_SECRET`. It polls roughly once a minute and also processes workflows, bulk jobs and health checks.
+
 ## REST API
 
-Authenticate with `Authorization: Bearer <key>`. Create a scoped, expiring key in **Settings → API keys**. JSON requests must use `Content-Type: application/json`.
+Authenticate with `Authorization: Bearer <key>`. Choose a workspace and scopes when creating an expiring key in **Settings → API keys**. Organization keys require integrations to be enabled and respect the current permissions of the key owner. JSON requests must use `Content-Type: application/json`.
 
 | Method | Path | Description |
 | --- | --- | --- |
@@ -176,12 +210,12 @@ Authenticate with `Authorization: Bearer <key>`. Create a scoped, expiring key i
 curl -X POST https://your-domain/api/v1/links \
   -H "Authorization: Bearer lk_..." \
   -H "Content-Type: application/json" \
-  -d '{"url": "https://example.com", "code": "launch", "expiresAt": "2026-08-01T00:00:00Z"}'
+  -d '{"url": "https://example.com", "code": "launch", "expiresAt": "2030-08-01T00:00:00Z"}'
 ```
 
 ## MCP server
 
-`POST /api/mcp` is a [Model Context Protocol](https://modelcontextprotocol.io) server, so AI assistants can manage links in plain language. Credentials expire, their owners' account restrictions apply, and they see only their own links (admins see all). Each tool needs one of the credential's scopes, and `tools/list` shows only the tools it can call.
+`POST /api/mcp` is a [Model Context Protocol](https://modelcontextprotocol.io) server, so AI assistants can manage links in plain language. Each connection belongs to one workspace. Personal credentials cannot access organization links, even for instance administrators. Each tool needs one of the credential's scopes, and `tools/list` shows only the tools it can call.
 
 | Tool | Scope | Description |
 | --- | --- | --- |
@@ -193,8 +227,13 @@ curl -X POST https://your-domain/api/v1/links \
 | `get_link_stats` | `stats:read` | 1–365 day analytics: daily series, uniques, bots, outcomes, country, referrer, browser, OS, device |
 | `get_click_log` | `stats:read` | Individual visits, newest first, paginated; privacy-mode links never include IP, city or user agent |
 | `get_analytics_overview` | `stats:read` | 30-day totals and top links across everything the credential can see |
+| `investigate_links` | `links:read` | Check dependencies, unhealthy links, unused references or offboarding impact. Traffic data also requires `stats:read` |
+| `propose_migration` | `links:read` | Preview a hostname change across editable links |
+| `propose_rollback` | `links:read` | Preview restoring the previous destinations of an applied migration |
 
-Writes are audit-logged as `mcp.link.created`, `updated` and `deleted`. Requests with a browser `Origin` from another site are rejected.
+Both proposal tools preview by default. Passing `save: true` also requires `links:write` and creates a draft for review in **Workspaces → Operations**. Neither tool publishes changes.
+
+Direct link writes are audit-logged as `mcp.link.created`, `updated` and `deleted`. Requests with a browser `Origin` from another site are rejected.
 
 ### Connect with OAuth (Claude, ChatGPT and others)
 
@@ -204,7 +243,7 @@ Hosts that support remote MCP servers with OAuth only need the URL, `https://you
 - **ChatGPT**: with developer mode on, create a custom connector with the URL and **OAuth** authentication.
 - **Claude Code**: `claude mcp add --transport http linkify https://your-domain/api/mcp`, then `/mcp` to sign in.
 
-The host opens a Linkify page where you sign in, choose which permissions to grant, and approve. Permission to change links starts unticked. Connected apps appear in **Settings → Connected apps**, where you can disconnect them. Guests, and accounts that still need to change their password or (for admins) turn on two-factor, can't connect apps.
+The host opens a Linkify page where you sign in, select a workspace, choose which permissions to grant, and approve. Permission to change links starts unticked. Connected apps appear in **Settings → Connected apps**, where you can disconnect them. Guests, and accounts that still need to change their password or (for admins) turn on two-factor, can't connect apps.
 
 ### Connect with an API key
 
@@ -244,13 +283,13 @@ Authorization is OAuth 2.1 as the MCP spec describes it. A `401` from `/api/mcp`
 
 ```bash
 npm run dev              # dev server on http://localhost:3000
+npm run build            # generates the route tree and builds the integration test server
 npm run typecheck
 npm test                 # unit tests, no database needed
-npm run build            # integration tests run against the production build
 TEST_DATABASE_URL=postgresql://user:pass@localhost:5432/linkify_test npm run test:integration
 ```
 
-Integration tests in `tests/integration/` start the built server on a free port, run migrations against `TEST_DATABASE_URL`, and exercise it over HTTP: API-key auth and scopes, link ownership, click caps and password lockouts under concurrent requests, OAuth, the MCP server, and privacy mode. **Every table in that database is truncated**, so the harness refuses to run unless the database name ends in `_test`. Without `TEST_DATABASE_URL` the suite is skipped locally; in CI it fails instead. A throwaway database:
+The signed SAML test requires OpenSSL. Integration tests in `tests/integration/` start the built server on a free port, run migrations against `TEST_DATABASE_URL`, and exercise it over HTTP: API-key auth and scopes, link ownership, click caps and password lockouts under concurrent requests, OAuth, the MCP server, and privacy mode. **Every table in that database is truncated**, so the harness refuses to run unless the database name ends in `_test`. Without `TEST_DATABASE_URL` the suite is skipped locally; in CI it fails instead. A throwaway database:
 
 ```bash
 docker run -d --name linkify-test-pg -e POSTGRES_USER=linkify -e POSTGRES_PASSWORD=linkify \
@@ -274,7 +313,7 @@ CI runs the build, typecheck, unit tests and integration tests on every pull req
 
 <br>
 
-- Redirects return `302` with `cache-control: no-store`, so every hit is counted.
+- Redirects return `302` with `cache-control: no-store`. Organizations can disable analytics while still enforcing click limits.
 - A failure while recording a click never blocks the redirect; it's logged and skipped.
 - Reserved codes: `dashboard`, `login`, `setup`, `api`.
 - Rate limits are stored in Postgres, so they hold across serverless instances. Sign-in and two-factor endpoints, API keys, public visits, password guesses and link creation are all throttled.
