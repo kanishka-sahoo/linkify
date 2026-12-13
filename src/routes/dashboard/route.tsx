@@ -2,7 +2,8 @@ import { DashboardSkeleton } from '~/components/route-status'
 import { Link, Outlet, createFileRoute, redirect, useRouter, useRouterState } from '@tanstack/react-router'
 import {
   Building2,
-  ContactRound,
+  Check,
+  LayoutGrid,
   Eye,
   Link2,
   LogOut,
@@ -10,7 +11,6 @@ import {
   Shield,
   ChevronsUpDown,
   Plus,
-  SlidersHorizontal,
   UserRound,
 } from 'lucide-react'
 
@@ -51,10 +51,20 @@ function DashboardLayout() {
   const router = useRouter()
   const { user, spaces } = Route.useRouteContext()
   const loc = useRouterState({ select: (s) => s.location })
-  const active =
-    loc.pathname === '/dashboard/workspaces'
-      ? spaces.find((w) => w.id === new URLSearchParams(loc.searchStr).get('org'))
-      : undefined
+  const params = new URLSearchParams(loc.searchStr)
+  const active = ['/dashboard/workspaces', '/dashboard/bio', '/dashboard/tools'].includes(loc.pathname)
+    ? spaces.find((w) => w.id === params.get('org'))
+    : undefined
+  const org = encodeURIComponent(active?.id ?? '')
+  const home = active ? '/dashboard/workspaces?org=' + org : '/dashboard'
+  const inWorkspace = loc.pathname === '/dashboard/workspaces'
+  const inTools =
+    ['/dashboard/bio', '/dashboard/tools'].includes(loc.pathname) ||
+    (inWorkspace && (params.has('studio') || ['Operations', 'Features'].includes(params.get('view') ?? '')))
+  const inLinks =
+    loc.pathname === '/dashboard' ||
+    loc.pathname.startsWith('/dashboard/links/') ||
+    (inWorkspace && !inTools && !params.has('setup'))
   const isGuest = user.role === 'guest'
   // Until a forced password change or 2FA enrollment is done, Settings is the only page that opens.
   const onboarding = Boolean(user.mustChangePassword || (user.role === 'admin' && !user.twoFactorEnabled))
@@ -67,22 +77,30 @@ function DashboardLayout() {
   return (
     <div className="min-h-screen bg-muted dark:bg-background">
       <header className="sticky top-0 z-40 border-b bg-background/85 backdrop-blur-md">
-        <div className="mx-auto flex h-14 max-w-6xl items-center gap-2 px-4 sm:px-6">
-          <Link to="/dashboard" className="sm:mr-2 flex items-center gap-2 rounded-md font-semibold tracking-tight">
+        <div className="mx-auto flex h-14 max-w-6xl items-center gap-1 px-2 min-[380px]:px-4 sm:gap-3 sm:px-6">
+          <a
+            href={home}
+            aria-label="Linkify home"
+            className={
+              'shrink-0 items-center gap-2 rounded-md font-semibold tracking-tight ' +
+              (isGuest || onboarding ? 'flex' : 'hidden min-[380px]:flex')
+            }
+          >
             <BrandMark className="size-7" />
             <span className="hidden sm:inline">Linkify</span>
-          </Link>
+          </a>
 
           {!onboarding && !isGuest && (
             <DropdownMenu>
               <DropdownMenuTrigger
                 aria-label="Switch workspace"
-                className="flex min-w-0 items-center gap-2 rounded-md px-2 py-2 text-sm font-medium hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+                title={active?.name ?? 'Personal'}
+                className="flex min-w-0 max-w-52 items-center gap-1 rounded-md px-1 py-2 sm:gap-2 sm:px-2 text-sm font-medium hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
               >
                 {active ? (
-                  <Building2 className="size-4 shrink-0 text-primary" />
+                  <Building2 className="hidden size-4 shrink-0 text-primary sm:block" />
                 ) : (
-                  <UserRound className="size-4 shrink-0 text-primary" />
+                  <UserRound className="hidden size-4 shrink-0 text-primary sm:block" />
                 )}
                 <span className="truncate">{active?.name ?? 'Personal'}</span>
                 <ChevronsUpDown className="size-4 shrink-0 text-muted-foreground" />
@@ -92,20 +110,9 @@ function DashboardLayout() {
                 <DropdownMenuItem asChild>
                   <Link to="/dashboard">
                     <UserRound />
-                    Personal links
+                    Personal
+                    {!active && <Check className="ml-auto" aria-label="Current workspace" />}
                   </Link>
-                </DropdownMenuItem>
-                <DropdownMenuItem asChild>
-                  <Link to="/dashboard/bio">
-                    <ContactRound />
-                    Link in bio
-                  </Link>
-                </DropdownMenuItem>
-                <DropdownMenuItem asChild>
-                  <a href="/dashboard/workspaces?org=">
-                    <SlidersHorizontal />
-                    Personal tools
-                  </a>
                 </DropdownMenuItem>
                 {!!spaces.length && (
                   <>
@@ -116,6 +123,9 @@ function DashboardLayout() {
                           <a href={'/dashboard/workspaces?org=' + encodeURIComponent(w.id)}>
                             <Building2 />
                             <span className="truncate">{w.name}</span>
+                            {active?.id === w.id && (
+                              <Check className="ml-auto shrink-0" aria-label="Current workspace" />
+                            )}
                           </a>
                         </DropdownMenuItem>
                       ))}
@@ -132,6 +142,31 @@ function DashboardLayout() {
               </DropdownMenuContent>
             </DropdownMenu>
           )}
+          {!onboarding && !isGuest && (
+            <nav aria-label="Main" className="flex h-full shrink-0 items-stretch sm:ml-2 sm:gap-1">
+              {[
+                { label: 'Links', href: home, Icon: Link2, current: inLinks },
+                ...(active?.role === 'guest'
+                  ? []
+                  : [{ label: 'Tools', href: '/dashboard/tools?org=' + org, Icon: LayoutGrid, current: inTools }]),
+              ].map(({ label, href, Icon, current }) => (
+                <a
+                  key={label}
+                  href={href}
+                  aria-current={current ? 'page' : undefined}
+                  className={
+                    'flex items-center gap-2 border-b-2 px-2 pt-0.5 text-sm font-medium focus-visible:outline-2 focus-visible:outline-primary sm:px-3 ' +
+                    (current
+                      ? 'border-primary text-primary'
+                      : 'border-transparent text-muted-foreground hover:text-foreground')
+                  }
+                >
+                  <Icon className="hidden size-4 sm:block" aria-hidden />
+                  {label}
+                </a>
+              ))}
+            </nav>
+          )}
           {isGuest && (
             <Link to="/dashboard" className="flex items-center gap-2 text-sm">
               <Link2 className="size-4" />
@@ -139,7 +174,7 @@ function DashboardLayout() {
             </Link>
           )}
 
-          <div className="ml-auto flex items-center gap-1">
+          <div className="ml-auto flex shrink-0 items-center gap-0 sm:gap-1">
             {isGuest && (
               <span className="mr-1 hidden items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium text-muted-foreground sm:inline-flex">
                 <Eye className="size-3.5" /> Read-only

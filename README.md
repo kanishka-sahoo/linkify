@@ -6,12 +6,12 @@
 
 **Short links on your own domain. Change where they go without reprinting a QR code.**
 
-Linkify is a self-hosted link manager. Shorten a URL, publish a link-in-bio page and see where clicks come from.<br>
+Linkify is a self-hosted link manager. Publish social pages, share files privately and measure campaigns from the same dashboard.<br>
 When a team depends on a link, give it an owner, test new destinations and review changes before they go live.
 
 [![CI](https://github.com/kanishka-sahoo/linkify/actions/workflows/ci.yml/badge.svg)](https://github.com/kanishka-sahoo/linkify/actions/workflows/ci.yml)
 
-[Quick start](#quick-start) · [Features](#features) · [Link in bio](#link-in-bio) · [Workspaces](#workspaces) · [Upgrading](#upgrading-an-existing-installation) · [Deploy](#deploying-to-vercel) · [REST API](#rest-api) · [MCP server](#mcp-server)
+[Quick start](#quick-start) · [Roadmap](docs/product-roadmap.md) · [Features](#features) · [Link in bio](#link-in-bio) · [Workspaces](#workspaces) · [Upgrading](#upgrading-an-existing-installation) · [Deploy](#deploying-to-vercel) · [REST API](#rest-api) · [MCP server](#mcp-server)
 
 <br>
 
@@ -22,6 +22,11 @@ When a team depends on a link, give it an owner, test new destinations and revie
 <br>
 
 ## Features
+
+Use **Links** in the header to create, edit and manage links. Choose **Tools** for publishing, monitoring, campaigns and automation. Both follow the workspace selected at the top left. Personal accounts can send one-time shares. Teams can set up internal shortcuts. You can keep using the basic shortener without configuring any of these tools.
+
+<img src="docs/images/tools.webp" alt="Tools grouped by publishing, link management, measurement and customization" width="100%">
+
 
 ### Shorten in one step
 
@@ -35,15 +40,31 @@ Share one address such as `https://go.example.com/bio/kira` on Instagram, TikTok
 
 <img src="docs/images/profiles.webp" alt="The same mobile profile in Iris, Lagoon and Midnight, with buttons for videos, a playlist, Instagram, a newsletter and bookings" width="100%">
 
-1. Open **Personal → Link in bio**. Choose a handle, display name, short bio and one of four themes. Add an HTTPS profile image or use your initials.
-2. Add up to 20 links and arrange them with the arrow buttons. **Add short link** lists your 100 newest personal links. You can also paste any HTTP or HTTPS address.
-3. Check the live preview, then choose **Save draft** or **Publish**. Copy the published URL into your social profiles. Later drafts stay private until you publish the changes.
+1. Choose **Tools → Link in bio** and select a page or **New page**. Organization owners and administrators can open the same editor from their workspace’s **Tools**.
+2. Add up to 20 blocks. Combine headings, photos, links, YouTube or Spotify embeds and a newsletter or contact form. Drag blocks or use the arrow buttons to reorder them.
+3. Preview scheduled blocks, choose a theme and publish. **Save draft** keeps later edits private. Restore an earlier publication to the editor before publishing it again.
 
-<img src="docs/images/bio.webp" alt="Linkify profile editor with theme choices, link ordering controls and a live preview" width="100%">
+<img src="docs/images/bio.webp" alt="Bio editor with publishing history, domain settings, a custom theme and live preview" width="100%">
 
-Each non-guest account gets one page. **Unpublish** takes it offline and keeps your saved draft. Unpublish before changing your handle. Deleting the profile releases the handle and keeps your short links.
+Unpublish before changing a handle. Managed buttons follow the current short code. Direct addresses are visible to visitors, so keep invitation tokens and private URLs off public pages.
 
-Use Linkify short URLs for buttons that need click analytics, passwords or expiration rules. Direct external URLs go straight to their destination. Every button address is public, so keep private URLs and invitation tokens off the page.
+### Secure shares
+
+Bundle a note, links and attachments. Set an expiry, maximum reveals and optional password or verified email restriction. Browser encryption keeps the key in the URL fragment. Keep a copy of the complete URL. A lost key cannot be recovered.
+
+<img src="docs/images/sharing.webp" alt="Secure share composer with attachments, expiry, usage limits, password and recipient controls" width="100%">
+
+### Campaigns and website analytics
+
+Give a campaign its own URL, schedule the launch and split traffic between two managed links. Compare visits, conversions and revenue, then publish a seven-day report with just the aggregate counts. Website analytics is a separate opt-in tool for verified sites.
+
+<img src="docs/images/campaign.webp" alt="A newsletter campaign with a traffic split, conversion counts, spend and revenue" width="100%">
+
+### Internal shortcuts and workflows
+
+Give a team a shortcut such as `/go/handbook` or `/go/ticket/42`. Access follows membership and the underlying link’s permissions. **Link health** shows stale links, duplicates and managed references. **Workflows** turns events into notifications, handover requests or proposals that follow the existing review process.
+
+See the [tools guide](docs/tools.md) for deployment settings, integration setup, privacy, limits and verification status.
 
 ### See where clicks come from
 
@@ -66,9 +87,15 @@ Press <kbd>Ctrl</kbd> <kbd>K</kbd> (or <kbd>⌘</kbd> <kbd>K</kbd>) to jump to a
 
 ### QR codes for print
 
-Any link can become a QR code in a few colours, downloadable as a PNG. Codes are generated on your server, so link URLs never go to an image service.
+Download a quick PNG from any link, or choose **Customize in QR Studio** to create branded codes. QR Studio is optional and starts off for personal accounts and workspaces.
 
 <img src="docs/images/qr.webp" alt="A QR code dialog for /handbook with colour choices and a Download PNG button" width="100%">
+
+Open **Tools → QR Studio** or enable it under **Features** in a shared workspace. Add logos, gradients, frames and captions. Export PNG, SVG or print-sized PDF files. Generate Wi-Fi, contact, calendar, payment, location and URL codes in your browser, or download a CSV batch as a ZIP.
+
+<img src="docs/images/qr-studio.webp" alt="QR Studio with ink and gradient colours, a caption, print dimensions and a preview for the team handbook" width="100%">
+
+Register a print run to give each location its own stable URL. **Inventory** flags changed destinations, records verification and lets you retire individual codes. QR visits count uses of a placement URL, including forwarded copies. See the [QR Studio guide](docs/qr-studio.md) for permissions, privacy and printing checks.
 
 ### Manage accounts and guest access
 
@@ -84,9 +111,9 @@ Passwords, TOTP two-factor and passkeys. Sessions, connected apps and API keys a
 
 ### On your phone, in light and dark
 
-Every page works at phone width, and dark mode follows your system or a toggle.
+The dashboard adapts to phone screens. Dark mode follows your system or a toggle.
 
-<img src="docs/images/mobile.webp" alt="Three phone screens: the links list, link analytics in light mode, and link analytics in dark mode" width="100%">
+<img src="docs/images/mobile.webp" alt="Mobile links list, grouped tools and dark-mode link analytics" width="100%">
 
 <img src="docs/images/dark.webp" alt="Link analytics in dark mode" width="100%">
 
@@ -121,7 +148,7 @@ Every page works at phone width, and dark mode follows your system or a toggle.
 
 ## Workspaces
 
-Start in **Personal** to shorten URLs, create QR codes and view your own analytics. No organization or background worker is required. The workspace switcher also opens **Personal tools** for revision history, monitoring and workflows.
+Start in **Personal** to shorten URLs, create QR codes and view your own analytics. No organization or background worker is required. Select **Tools → History & monitoring** to inspect a link or **Tools → Workflows** to automate tasks.
 
 ### Share an internal link
 
@@ -193,7 +220,7 @@ Migrations live in `drizzle/` and are committed. To change the schema, edit `src
 
 ### Upgrading an existing installation
 
-Back up PostgreSQL 15 or newer and verify that you can restore it. Migration [0017](drizzle/0017_workspace_growth.sql) keeps existing organizations in multi-team mode and preserves their identity configuration. Migration [0018](drizzle/0018_bio_pages.sql) adds personal bio pages. Run `npm run db:migrate` before starting the new build. Existing links remain personal and receive a baseline revision. Existing API keys and OAuth grants remain personal too.
+Back up PostgreSQL 15 or newer and verify that you can restore it. Migration [0017](drizzle/0017_workspace_growth.sql) keeps existing organizations in multi-team mode and preserves their identity configuration. Migration [0018](drizzle/0018_bio_pages.sql) adds personal bio pages. Migration [0019](drizzle/0019_studio.sql) adds optional QR Studio, print inventory and resource events. [0020](drizzle/0020_platform.sql) gives existing pages stable IDs and preserves drafts and publications. [0021](drizzle/0021_tool_jobs.sql) adds share cleanup and workflow execution. Run `npm run db:migrate` before starting the new build. Restore the pre-upgrade backup before reverting to a single-page release. Existing links remain personal and receive a baseline revision. Existing API keys and OAuth grants remain personal too.
 
 **Retire old redirect servers before creating organization links.** Older versions do not enforce workspace access rules. If you use OIDC, register `/api/auth/callback/work` on your application origin before switching over. Follow the [deployment and rollback guide](docs/controlled-changes.md#deployment) for the full sequence.
 

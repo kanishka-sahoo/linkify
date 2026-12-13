@@ -36,13 +36,56 @@ function Option({
     </label>
   )
 }
+export function StudioSwitch({ data, run }: { data: Data; run: Props['run'] }) {
+  const { available, enabled, counts } = data.studio
+  const manage = !data.current || data.current.role === 'owner'
+  return (
+    <section className="flex flex-wrap items-center justify-between gap-3">
+      <div className="max-w-xl">
+        <h2 className="font-semibold">QR Studio · {available ? (enabled ? 'Enabled' : 'Off') : 'Unavailable'}</h2>
+        <p className="mt-1 text-muted-foreground">
+          {!available
+            ? 'Disabled by the instance administrator. Quick QR downloads still work.'
+            : !manage && !enabled
+              ? 'Ask the workspace owner to enable QR Studio.'
+              : 'Create branded codes and print runs. Static codes stay in your browser. No worker required.'}
+        </p>
+        {counts && (
+          <p className="mt-2 text-muted-foreground">
+            {counts.designs} saved designs · {counts.active} active placements you manage
+          </p>
+        )}
+      </div>
+      {manage && available && (
+        <Button
+          size="sm"
+          variant={enabled ? 'outline' : 'default'}
+          onClick={() => {
+            if (
+              enabled &&
+              !confirm(
+                'Turn off QR Studio? Saved designs and printed codes will remain active. Local batches will stop at the next access check. Retire any codes you want to stop first.',
+              )
+            )
+              return
+            run('studioToggle', { enable: enabled ? 'off' : 'on', confirm: 'keep' })
+          }}
+        >
+          {enabled ? 'Disable QR Studio' : 'Enable QR Studio'}
+        </Button>
+      )}
+    </section>
+  )
+}
 export function Features({ data, run }: Props) {
   const { current: w, preferences: pref, groups, providers } = data
   const owner = w?.role === 'owner'
   const many = groups.length > 1
   return (
     <section className="grid min-w-0 grid-cols-1 gap-6 py-5">
+      <StudioSwitch data={data} run={run} />
       <form
+        className="border-t pt-4"
         onSubmit={(e) => {
           e.preventDefault()
           run('preferences', Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>)
@@ -58,12 +101,31 @@ export function Features({ data, run }: Props) {
           on={!!pref?.collections}
           help="Keep saved and recently viewed links within reach on this device."
         />
-        <Option
-          name="tools"
-          title="Operations"
-          on={!!pref?.tools}
-          help="Pin routing, drafts and workflows to the workspace navigation."
-        />
+        <div className="mb-4 grid max-w-md gap-3">
+          {['Operations', 'QR Studio'].map((title, i) => {
+            const team = i ? data.studio.defaults.qrTeam : data.studio.defaults.inherited
+            return (
+              <label key={title} className="grid gap-1">
+                {title}
+                <select
+                  name={i ? 'studioPin' : 'operations'}
+                  className={field}
+                  defaultValue={
+                    i ? (pref?.studioPin ?? 'team') : pref?.hideTools ? 'hide' : pref?.tools ? 'show' : 'team'
+                  }
+                >
+                  <option value="team">Team default ({team ? 'pinned by a team' : 'in More'})</option>
+                  <option value="show">Always pin when enabled</option>
+                  <option value="hide">Keep in More</option>
+                </select>
+              </label>
+            )
+          })}
+          <p className="text-muted-foreground">
+            Any team can suggest a shortcut. Your choice takes priority across workspaces. Operations previews work
+            immediately. Scheduled jobs need the monitor runner.
+          </p>
+        </div>
         <Button size="sm" variant="outline">
           Save shortcuts
         </Button>

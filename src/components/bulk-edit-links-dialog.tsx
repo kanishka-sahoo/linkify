@@ -1,3 +1,4 @@
+import {LinkImpact} from './link-impact'
 import { useEffect, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { bulkUpdateLinks } from '~/lib/links'
@@ -83,6 +84,7 @@ export function BulkEditLinksDialog({ open, onOpenChange, ids, users, isAdmin, o
           <DialogTitle>Edit {ids.length} link{ids.length === 1 ? '' : 's'}</DialogTitle>
           <DialogDescription>Only the fields you fill in or switch on will change.</DialogDescription>
         </DialogHeader>
+          {open&&<LinkImpact ids={ids}/>}
         <form onSubmit={submit} className="grid gap-4">
           <div className="grid gap-2">
             <Label htmlFor="bulk-status">Status</Label>

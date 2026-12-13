@@ -1,3 +1,5 @@
+import { shortcuts } from './features'
+import { studioAllowed, studioAction, studioCounts } from './studio.server'
 import { snapshot } from './changes.server'
 import { getTableColumns, and, eq, sql, desc, inArray, type SQL } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
@@ -46,6 +48,7 @@ type Membership = {
   id: string
   name: string
   role: string
+  studio: boolean
   hierarchy: boolean
   multiple: boolean
   identity: boolean
@@ -182,7 +185,20 @@ export async function workspaceData(actor: Identity, d: Input) {
           sql`select m.user_id id,u.name,membership.manager_id "parentId" from active_members m join memberships membership using(organization_id,user_id) join "user" u on m.user_id=u.id where m.organization_id=${org} and m.role<>'guest' and u.email not like '%@service.invalid' order by u.name,u.id`,
         )
       : []
+  const available = await studioAllowed()
+  const enabled = !!(org ? full && current.studio : preferences?.studio)
+  const defaults = shortcuts(
+    preferences,
+    groups.filter((t) => roster.some((r) => r.teamId === t.id && r.userId === uid)),
+  )
   const base = {
+    studio: {
+      available,
+      enabled,
+      defaults,
+      counts:
+        enabled && (!org || current?.role === 'owner') && d.features === 'on' ? await studioCounts(uid, org) : null,
+    },
     preferences,
     chart,
     providers:
@@ -303,7 +319,12 @@ export async function workspaceCommand(actor: Identity, d: Input, headers: Heade
     return { ok: true, ...extra }
   }
   if (action === 'preferences') {
-    const values = { tools: d.tools === 'on', collections: d.collections === 'on' }
+    const values = {
+      tools: d.operations === 'show' || d.tools === 'on',
+      collections: d.collections === 'on',
+      hideTools: d.operations === 'hide',
+      studioPin: ['show', 'hide'].includes(d.studioPin) ? d.studioPin : 'team',
+    }
     await db
       .insert(workspacePreferences)
       .values({ userId: uid, ...values })
@@ -336,6 +357,23 @@ export async function workspaceCommand(actor: Identity, d: Input, headers: Heade
   const current = (await workspaces(uid)).find((w) => w.id === org)
   ensure(!org || current)
   const isAdmin = admin(current)
+  if (action === 'studioToggle') {
+    ensure(!org || current?.role === 'owner')
+    const studio = d.enable === 'on'
+    ensure(!studio || (await studioAllowed()), 'QR Studio is disabled by the installation')
+    ensure(studio || d.confirm === 'keep', 'Confirm that existing printed codes should keep working')
+    if (org) await db.update(organizations).set({ studio }).where(eq(organizations.id, org))
+    else
+      await db
+        .insert(workspacePreferences)
+        .values({ userId: uid, studio })
+        .onConflictDoUpdate({ target: workspacePreferences.userId, set: { studio } })
+    return done(org ?? uid)
+  }
+  if (action.startsWith('studio')) {
+    ensure(!org || current?.role !== 'guest')
+    return studioAction(uid, org, d, headers)
+  }
   if (action === 'export') {
     const selected = await db
       .select({ ...getTableColumns(links), protected: sql<boolean>`protected_link(links)` })
@@ -380,7 +418,7 @@ export async function workspaceCommand(actor: Identity, d: Input, headers: Heade
     if (action === 'teamTools') {
       ensure(current.role !== 'guest')
       const changed =
-        await rows(sql`update teams set tools=${d.tools === 'on'} where organization_id=${org} and id=${required(d.team)}
+        await rows(sql`update teams set tools=${d.tools === 'on'},studio_pin=${d.studioPin === 'on'} where organization_id=${org} and id=${required(d.team)}
         and (${isAdmin} or exists(select from team_members where team_id=teams.id and organization_id=teams.organization_id and user_id=${uid} and role='lead')) returning id`)
       ensure(changed.length)
       return done(d.team)

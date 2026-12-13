@@ -1,7 +1,8 @@
-import { Features, Chart } from '~/components/workspace-growth'
+import { LinkImpact } from '~/components/link-impact'
+import { StudioSwitch, Features, Chart } from '~/components/workspace-growth'
 import { Operations } from '~/components/operations'
-import { createFileRoute, Link } from '@tanstack/react-router'
-import { useEffect, useState, type ReactNode, type FormEvent } from 'react'
+import { createFileRoute, Link, useRouter } from '@tanstack/react-router'
+import { lazy, Suspense, useEffect, useState, type ReactNode, type FormEvent } from 'react'
 import {
   Building2,
   ChevronRight,
@@ -19,6 +20,7 @@ import { Button } from '~/components/ui/button'
 import { Input } from '~/components/ui/input'
 import type { workspaceData } from '~/lib/workspace.server'
 
+const QRStudio = lazy(() => import('~/components/qr-studio'))
 export const Route = createFileRoute('/dashboard/workspaces')({ component: Workspaces })
 type Data = Awaited<ReturnType<typeof workspaceData>>
 type Fields = Record<string, string>
@@ -71,7 +73,17 @@ function Workspaces() {
   const { user, shortBase } = Route.useRouteContext()
   const [data, setData] = useState<Data>()
   const [loc, setLoc] = useState<{ org: string; id: string; [key: string]: string }>()
+  const [incoming, receive] = useState('')
+  const router = useRouter()
   const [tab, setTab] = useState('Links')
+  function openTab(view: string) {
+    setTab(view)
+    const params = new URLSearchParams({ org: loc?.org ?? '' })
+    if (view === 'QR Studio') params.set('studio', '')
+    else if (view !== 'Links') params.set('view', view)
+    router.history.replace('/dashboard/workspaces?' + params)
+  }
+  const features = tab === 'Features' || tab === 'QR Studio'
   const showChart = tab === 'Org chart'
   const [search, setSearch] = useState('')
   const [busy, setBusy] = useState(false)
@@ -100,6 +112,29 @@ function Workspaces() {
   }
   useEffect(() => {
     const params = new URLSearchParams(location.search)
+    const shared = new URLSearchParams(location.hash.slice(1)).get('save')
+    if (shared && /^https?:\/\//i.test(shared)) {
+      receive(shared)
+      history.replaceState(history.state, '', location.pathname + location.search)
+    }
+    const view = params.get('view')
+    if (
+      view &&
+      [
+        'Operations',
+        'Features',
+        'Favorites',
+        'Recent',
+        'Shared with me',
+        'My teams',
+        'People & teams',
+        'Org chart',
+        'Directory',
+        'Administration',
+      ].includes(view)
+    )
+      setTab(view)
+    if (params.has('studio')) setTab('QR Studio')
     if (params.get('setup') === '1') setTab('Start or join')
     setLoc({ org: params.get('org') ?? '', id: params.get('id') ?? '' })
   }, [key])
@@ -107,10 +142,13 @@ function Workspaces() {
     if (!loc || user.role === 'guest') return
     const controller = new AbortController()
     setError('')
-    fetch('/api/workspace?' + new URLSearchParams({ ...loc, chart: showChart ? 'on' : '' }), {
-      signal: controller.signal,
-      cache: 'no-store',
-    })
+    fetch(
+      '/api/workspace?' + new URLSearchParams({ ...loc, features: features ? 'on' : '', chart: showChart ? 'on' : '' }),
+      {
+        signal: controller.signal,
+        cache: 'no-store',
+      },
+    )
       .then(async (r) => {
         const body = await r.json()
         if (!r.ok) throw Error(body.error)
@@ -120,14 +158,14 @@ function Workspaces() {
         if (!controller.signal.aborted) setError(e.message)
       })
     return () => controller.abort()
-  }, [loc, showChart])
+  }, [loc, showChart, features])
   function go(org = '', id = '') {
     setTab('Links')
     setSecret('')
     setData(undefined)
     setSearch('')
     setLoc({ org, id })
-    history.replaceState(history.state, '', '/dashboard/workspaces?' + new URLSearchParams({ org, id }))
+    router.history.replace('/dashboard/workspaces?' + new URLSearchParams({ org, id }))
   }
   if (user.role === 'guest')
     return (
@@ -142,7 +180,10 @@ function Workspaces() {
   if (error)
     return (
       <div role="alert">
-        {error} <Button onClick={() => go()}>Go to personal workspace</Button>
+        {error}{' '}
+        <Link to="/dashboard" className="text-primary">
+          Go to personal links
+        </Link>
       </div>
     )
   if (!data || !loc) return <p role="status">Loading workspace…</p>
@@ -222,7 +263,7 @@ function Workspaces() {
       }
       if (result.proposal) {
         go(org)
-        setTab('Operations')
+        openTab('Operations')
         toast.success('Publication draft saved. An independent manager must approve it.')
         return
       }
@@ -252,18 +293,20 @@ function Workspaces() {
   )
   const guest = w?.role === 'guest'
   const setup = tab === 'Start or join' && !w
-  const tools =
-    data.preferences?.tools ||
-    data.groups.some((t) => t.tools && data.roster.some((r) => r.teamId === t.id && r.userId === user.id))
+  const tools = data.studio.defaults.operations
+  const studio = !guest && data.studio.available && data.studio.enabled
+  const pinnedStudio = studio && data.studio.defaults.studio
   const pinned = [
     'Links',
     ...(w && !guest ? ['People & teams'] : []),
     ...(w?.hierarchy && !guest ? ['Org chart'] : []),
     ...(w?.directory && !guest ? ['Directory'] : []),
+    ...(pinnedStudio ? ['QR Studio'] : []),
     ...(tools && !guest ? ['Operations'] : []),
     ...(data.preferences?.collections ? ['Favorites', 'Recent'] : []),
   ]
   const more = [
+    ...(studio && !pinnedStudio ? ['QR Studio'] : []),
     ...(!tools && !guest ? ['Operations'] : []),
     ...(!data.preferences?.collections ? ['Favorites', 'Recent'] : []),
     ...(w?.multiple && data.roster.some((r) => r.userId === user.id) ? ['My teams'] : []),
@@ -271,9 +314,26 @@ function Workspaces() {
     ...(manage ? ['Administration'] : []),
   ]
   if (!guest) pinned.push('Features')
+  if (tab === 'QR Studio' && !studio && !guest) pinned.push(tab)
   if (more.includes(tab)) pinned.push(tab)
+  const valid = setup || !!l || pinned.includes(tab)
+  if (!valid)
+    return (
+      <p>
+        View unavailable.{' '}
+        <a className="text-primary" href={'/dashboard/workspaces?org=' + encodeURIComponent(org)}>
+          Back to links
+        </a>
+      </p>
+    )
   const label = (view: string) =>
-    view === 'People & teams' && !w?.multiple ? 'People' : view === 'Administration' ? 'Workspace admin' : view
+    view === 'Links'
+      ? 'All links'
+      : view === 'People & teams' && !w?.multiple
+        ? 'People'
+        : view === 'Administration'
+          ? 'Workspace admin'
+          : view
   const filtered = data.list.filter(
     (x) =>
       (tab !== 'Favorites' || saved.includes(x.id)) &&
@@ -293,15 +353,10 @@ function Workspaces() {
         <div className={line}>
           {w && <Building2 className="size-5 shrink-0 text-primary" />}
           <h1 className="min-w-0 break-all text-xl font-semibold tracking-tight">
-            {setup ? 'Start or join a team' : (w?.name ?? 'Personal tools')}
+            {setup ? 'Start or join a team' : (w?.name ?? (tab === 'Links' ? 'History & monitoring' : label(tab)))}
           </h1>
           {w && <span className="text-muted-foreground">{w.role}</span>}
         </div>
-        {!w && (
-          <Link className="text-primary" to="/dashboard">
-            Back to personal links
-          </Link>
-        )}
       </div>
       {secret && (
         <div className="rounded-lg border border-primary bg-background p-4" role="status">
@@ -331,6 +386,14 @@ function Workspaces() {
               {pages('memberAfter', data.memberNext)}
             </form>
           )}
+          {!guest && l.perms.includes('view') && (
+            <a
+              className="w-fit font-medium text-primary"
+              href={'/dashboard/workspaces?' + new URLSearchParams({ org, studio: l.code })}
+            >
+              Open in QR Studio
+            </a>
+          )}
           {l.perms.includes('edit') && (
             <div className={line}>
               {l.protected && <span>Protected · An independent manager must approve changes.</span>}
@@ -338,14 +401,14 @@ function Workspaces() {
                 variant="outline"
                 onClick={() => {
                   setLoc({ ...loc, id: '', initial: l.id })
-                  setTab('Operations')
-                  history.replaceState(history.state, '', '/dashboard/workspaces?' + new URLSearchParams({ org }))
+                  openTab('Operations')
                 }}
               >
                 Routing, drafts & automation
               </Button>
             </div>
           )}
+          {l.perms.includes('edit') && <LinkImpact ids={[l.id]} org={org} />}
           <Inspector data={data} run={run} base={shortBase ?? location.origin} />
         </>
       ) : (
@@ -356,7 +419,7 @@ function Workspaces() {
                 <button
                   key={name}
                   aria-pressed={tab === name}
-                  onClick={() => setTab(name)}
+                  onClick={() => openTab(name)}
                   className={
                     (i < 2 ? 'flex' : 'hidden sm:flex') +
                     ' cursor-pointer items-center gap-1.5 whitespace-nowrap border-b-2 py-3 font-medium ' +
@@ -371,7 +434,7 @@ function Workspaces() {
                 className="ml-auto min-w-0 max-w-36 cursor-pointer truncate bg-transparent py-2 font-medium text-primary sm:hidden"
                 aria-label="Workspace view"
                 value={pinned.slice(0, 2).includes(tab) ? '' : tab}
-                onChange={(e) => setTab(e.target.value)}
+                onChange={(e) => openTab(e.target.value)}
               >
                 <option value="" disabled>
                   More
@@ -382,21 +445,25 @@ function Workspaces() {
                   </option>
                 ))}
               </select>
-              <select
-                className="hidden w-16 cursor-pointer bg-transparent py-2 font-medium text-muted-foreground sm:block"
-                aria-label="More workspace views"
-                value=""
-                onChange={(e) => setTab(e.target.value)}
-              >
-                <option value="" disabled>
-                  More
-                </option>
-                {more.map((t) => (
-                  <option key={t} value={t}>
-                    {label(t)}
+              {more.some((t) => t !== tab) && (
+                <select
+                  className="hidden w-16 cursor-pointer bg-transparent py-2 font-medium text-muted-foreground sm:block"
+                  aria-label="More workspace views"
+                  value=""
+                  onChange={(e) => openTab(e.target.value)}
+                >
+                  <option value="" disabled>
+                    More
                   </option>
-                ))}
-              </select>
+                  {more
+                    .filter((t) => t !== tab)
+                    .map((t) => (
+                      <option key={t} value={t}>
+                        {label(t)}
+                      </option>
+                    ))}
+                </select>
+              )}
             </nav>
           )}
           <div className="divide-y rounded-xl border bg-card px-4 sm:px-6">
@@ -450,7 +517,22 @@ function Workspaces() {
               </details>
             )}
             {tab === 'Administration' && pages('inventoryAfter', data.inventoryNext)}
-            {tab === 'Operations' ? (
+            {tab === 'QR Studio' && !guest ? (
+              <div className="min-w-0 py-5">
+                {studio ? (
+                  <Suspense fallback={<p>Loading studio…</p>}>
+                    <QRStudio
+                      org={org}
+                      user={user.id}
+                      base={shortBase ?? location.origin}
+                      initial={new URLSearchParams(location.search).get('studio') ?? ''}
+                    />
+                  </Suspense>
+                ) : (
+                  <StudioSwitch data={data} run={run} />
+                )}
+              </div>
+            ) : tab === 'Operations' ? (
               <Operations data={data} initial={loc.initial} />
             ) : tab === 'Features' ? (
               <Features data={data} run={run} />
@@ -548,6 +630,7 @@ function Workspaces() {
                         type="url"
                         required
                         placeholder="Paste a destination URL"
+                        defaultValue={incoming}
                         className="min-w-48 flex-1"
                       />
                       <Input name="code" placeholder="Custom code" className="max-w-40" />
@@ -758,6 +841,9 @@ function People({ data, run }: Props) {
                 <Form action="teamTools" run={run} extra={{ team: g.id }} label="Save team shortcuts">
                   <label className="py-2">
                     <input type="checkbox" name="tools" defaultChecked={g.tools} /> Pin Operations for this team
+                  </label>
+                  <label>
+                    <input type="checkbox" name="studioPin" defaultChecked={g.studioPin} /> Pin QR Studio when enabled
                   </label>
                 </Form>
               </details>

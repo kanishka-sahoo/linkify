@@ -1,3 +1,4 @@
+import { resolveApiKey, hasApiScope } from '~/lib/keys'
 import { qrColors } from '~/lib/qr-colors'
 import { createFileRoute } from '@tanstack/react-router'
 import QRCode from 'qrcode'
@@ -13,9 +14,12 @@ export const Route = createFileRoute('/api/qr/$code')({
   server: {
     handlers: {
       GET: async ({ request, params }) => {
-        const session = await auth.api.getSession({ headers: request.headers })
-        if (!session) return new Response('Unauthorized', { status: 401 })
-        if (accountRestriction(session.user)) {
+        const bearer = request.headers.has('authorization')
+        const key = bearer ? await resolveApiKey(request) : null
+        if (key && !hasApiScope(key, 'links:read')) return new Response('Forbidden', { status: 403 })
+        const session = bearer ? null : await auth.api.getSession({ headers: request.headers })
+        if (!session && !key) return new Response('Unauthorized', { status: 401 })
+        if (session && accountRestriction(session.user)) {
           return new Response('Account security setup required', { status: 403 })
         }
         let code: string
@@ -24,7 +28,12 @@ export const Route = createFileRoute('/api/qr/$code')({
         } catch {
           return new Response('Not found', { status: 404 })
         }
-        const owned = scopedLinks({...session.user, organizationId: new URL(request.url).searchParams.get('org')}, 'view')
+        const owned = scopedLinks(
+          key
+            ? { id: key.userId, role: key.role, organizationId: key.organizationId }
+            : { ...session!.user, organizationId: new URL(request.url).searchParams.get('org') },
+          'view',
+        )
         const [link] = await db
           .select({ id: links.id })
           .from(links)

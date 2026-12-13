@@ -20,5 +20,5 @@ export const Route = createFileRoute('/bio/$handle')({
         ]
       : [],
   }),
-  component: () => <BioProfile profile={Route.useLoaderData()} />,
+  component: () => <BioProfile handle={Route.useParams().handle} profile={Route.useLoaderData()} />,
 })

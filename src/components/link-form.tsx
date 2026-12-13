@@ -1,3 +1,4 @@
+import {LinkImpact} from './link-impact'
 import { CopyLink, ShareLink, useShortBase } from './link-tools'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
@@ -226,6 +227,7 @@ export function LinkEditorSheet({ open, onOpenChange, link, duplicate = false, i
                   <StatusBadge state={state} />
                 </div>
                 <SheetDescription>{LINK_STATES[state].summary}</SheetDescription>
+          {open&&<LinkImpact ids={[link.id]}/>}
                 <div className="mt-2 flex flex-wrap gap-2">
                   <CopyLink code={link.code} /><ShareLink code={link.code} />
                   {onShowQr && (

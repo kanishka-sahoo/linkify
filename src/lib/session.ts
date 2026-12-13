@@ -35,8 +35,8 @@ export const getBootstrap = createServerFn({ method: 'GET' }).handler(async () =
       (session.user.role === 'admin' && !session.user.twoFactorEnabled)
         ? []
         : (
-            await db.execute<{ id: string; name: string }>(
-              sql`select o.id,o.name from organizations o join active_members m on m.organization_id=o.id where m.user_id=${session.user.id} order by lower(o.name),o.id`,
+            await db.execute<{ id: string; name: string; role: string }>(
+              sql`select o.id,o.name,m.role from organizations o join active_members m on m.organization_id=o.id where m.user_id=${session.user.id} order by lower(o.name),o.id`,
             )
           ).rows
     return { saml, oidc, needsSetup: false, user: session.user, shortBase, spaces }

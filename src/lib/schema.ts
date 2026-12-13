@@ -138,10 +138,14 @@ export const guestAccess = pgTable(
 
 // Better Auth owns identity. Membership and team permissions live in Linkify.
 export const instanceOptions = pgTable('instance_options', {
+  studio: boolean('studio').notNull().default(true),
   id: integer('id').primaryKey(),
   creation: boolean('creation').notNull().default(true),
 })
 export const workspacePreferences = pgTable('workspace_preferences', {
+  studio: boolean('studio').notNull().default(false),
+  studioPin: text('studio_pin').notNull().default('team'),
+  hideTools: boolean('hide_tools').notNull().default(false),
   userId: text('user_id')
     .primaryKey()
     .references(() => user.id, { onDelete: 'cascade' }),
@@ -149,6 +153,7 @@ export const workspacePreferences = pgTable('workspace_preferences', {
   collections: boolean('collections').notNull().default(false),
 })
 export const organizations = pgTable('organizations', {
+  studio: boolean('studio').notNull().default(false),
   id: text('id').primaryKey(),
   multiple: boolean('multiple').notNull().default(true),
   hierarchy: boolean('hierarchy').notNull().default(false),
@@ -183,6 +188,7 @@ export const memberships = pgTable(
 export const teams = pgTable(
   'teams',
   {
+    studioPin: boolean('studio_pin').notNull().default(false),
     organizationId: text('organization_id')
       .notNull()
       .references(() => organizations.id),
@@ -334,6 +340,11 @@ export const revisions = pgTable(
 )
 
 export const placements = pgTable('placements', {
+  printRun: text('print_run'),
+  verifiedAt: timestamp('verified_at'),
+  destinationHash: text('destination_hash'),
+  designId: text('design_id'),
+  printBase: text('print_base'),
   id: text('id').primaryKey(),
   linkId: text('link_id')
     .notNull()
@@ -390,6 +401,7 @@ export const events = pgTable(
 export const clicks = pgTable(
   'clicks',
   {
+    placementId: text('placement_id'),
     id: text('id').primaryKey(),
     linkId: text('link_id')
       .notNull()
@@ -411,6 +423,9 @@ export const clicks = pgTable(
   },
   (t) => [
     index('clicks_link_ts_idx').on(t.linkId, t.timestamp),
+    index('clicks_placement_idx')
+      .on(t.placementId)
+      .where(sql`${t.placementId} is not null`),
     index('clicks_link_visitor_idx').on(t.linkId, t.visitorHash),
   ],
 )
@@ -710,10 +725,96 @@ export const samlRequests = pgTable('saml_requests', {
 })
 
 export const bioPages = pgTable('bio_pages', {
-  userId: text('user_id')
+  id: text('id')
     .primaryKey()
+    .default(sql`gen_random_uuid()::text`),
+  userId: text('user_id')
+    .notNull()
     .references(() => user.id, { onDelete: 'cascade' }),
+  org: text('org').references(() => organizations.id, { onDelete: 'cascade' }),
+  domain: text('domain').unique(),
+  code: text('code'),
+  verified: boolean('verified').default(false).notNull(),
+  revision: integer('revision').notNull().default(0),
   handle: text('handle').unique().notNull(),
   draft: jsonb('draft').$type<import('./bio').Bio>().notNull(),
   live: jsonb('live').$type<import('./bio').Bio>(),
 })
+
+export const qrDesigns = pgTable(
+  'qr_designs',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id').references(() => user.id, { onDelete: 'set null' }),
+    organizationId: text('organization_id').references(() => organizations.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    style: jsonb('style').$type<import('./qr-studio').Design>().notNull(),
+    revision: integer('revision').notNull().default(1),
+  },
+  (t) => [index('qr_design_scope').on(t.organizationId, t.userId)],
+)
+
+export const pageVersions = pgTable('page_versions', {
+  id: text('id')
+    .primaryKey()
+    .default(sql`gen_random_uuid()::text`),
+  page: text('page')
+    .notNull()
+    .references(() => bioPages.id, { onDelete: 'cascade' }),
+  profile: jsonb('profile').$type<import('./bio').Bio>().notNull(),
+  created: timestamp('created').notNull().defaultNow(),
+})
+export const platformAssets = pgTable(
+  'platform_assets',
+  {
+    id: text('id').primaryKey(),
+    kind: text('kind').notNull(),
+    owner: text('owner')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    org: text('org').references(() => organizations.id, { onDelete: 'cascade' }),
+    link: text('link').references(() => links.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    config: jsonb('config').notNull().default({}),
+    enabled: boolean('enabled').notNull().default(true),
+    created: timestamp('created').notNull().defaultNow(),
+    due: timestamp('due'),
+    expires: timestamp('expires'),
+  },
+  (t) => [
+    index('asset_scope').on(t.org, t.owner, t.kind),
+    index('asset_link').on(t.link),
+    index('asset_due').on(t.kind, t.due),
+  ],
+)
+export const platformEvents = pgTable(
+  'platform_events',
+  {
+    id: text('id').primaryKey(),
+    asset: text('asset').notNull(),
+    kind: text('kind').notNull(),
+    detail: jsonb('detail').notNull().default({}),
+    created: timestamp('created').notNull().defaultNow(),
+  },
+  (t) => [index('event_asset_time').on(t.asset, t.created)],
+)
+export const secureShares = pgTable(
+  'secure_shares',
+  {
+    id: text('id').primaryKey(),
+    owner: text('owner')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    recipient: text('recipient'),
+    password: text('password'),
+    remaining: integer('remaining').notNull(),
+    backend: text('backend').notNull(),
+    bytes: integer('bytes').notNull(),
+    content: text('content'),
+    encrypted: boolean('encrypted').notNull(),
+    expires: timestamp('expires').notNull(),
+    created: timestamp('created').notNull().defaultNow(),
+  },
+  (t) => [index('share_owner').on(t.owner)],
+)

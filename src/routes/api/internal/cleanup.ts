@@ -1,3 +1,4 @@
+import { cleanShares } from '~/lib/shares.server'
 import { sql } from 'drizzle-orm'
 import { authorized } from '~/lib/cron.server'
 import { createFileRoute } from '@tanstack/react-router'
@@ -26,6 +27,10 @@ export const Route = createFileRoute('/api/internal/cleanup')({
     handlers: {
       GET: async ({ request }) => {
         if (!authorized(request)) return new Response('Unauthorized', { status: 401 })
+        await cleanShares()
+        await db.execute(
+          sql`delete from platform_events e using platform_assets a where e.asset=a.id and a.kind in ('site','campaign','alias','workflow') and e.created<now()-coalesce((a.config->>'retention')::int,90)*interval '1 day'`,
+        )
         const now = new Date()
         const analyticsCutoff = new Date(
           now.getTime() - retentionDays('ANALYTICS_RETENTION_DAYS', 90, 3650) * 86_400_000,

@@ -1,3 +1,4 @@
+import { deliverReports } from './reports.server'
 import { createHmac } from 'node:crypto'
 import { sql, eq, and } from 'drizzle-orm'
 import { db } from './db'
@@ -39,6 +40,8 @@ export async function processBatch(id: string, cursor: number) {
 }
 export async function runJobs() {
   await db.execute(sql`select publish_due(),fire_flows()`)
+  await db.execute(sql`select run_sequences()`)
+  await deliverReports()
   const jobs = await db
     .select({ id: operations.id, cursor: operations.cursor })
     .from(operations)

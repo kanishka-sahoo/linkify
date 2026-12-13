@@ -1,11 +1,28 @@
+import { createServerFn } from '@tanstack/react-start'
+import { getRequestHeaders } from '@tanstack/react-start/server'
+import { db } from '~/lib/db'
+import { sql } from 'drizzle-orm'
 import { Link, createFileRoute, redirect } from '@tanstack/react-router'
 import { BarChart3, CalendarClock, LockKeyhole } from 'lucide-react'
 import { getBootstrap } from '~/lib/session'
 import { Button } from '~/components/ui/button'
 import { AuthShell, FoldPanel, hostOf } from '~/components/auth-shell'
 
+const mappedDomain = createServerFn({ method: 'GET' }).handler(async () => {
+  const host = getRequestHeaders().get('host')?.toLowerCase().split(':')[0]
+  if (!host || host === new URL(process.env.APP_BASE_URL || 'http://localhost').hostname) return null
+  return (
+    (
+      await db.execute<{ handle: string }>(
+        sql`select handle from bio_pages where domain=${host} and verified and live is not null`,
+      )
+    ).rows[0]?.handle ?? null
+  )
+})
 export const Route = createFileRoute('/')({
   beforeLoad: async () => {
+    const handle = await mappedDomain()
+    if (handle) throw redirect({ to: '/bio/$handle', params: { handle } })
     const { needsSetup, user, shortBase } = await getBootstrap()
     if (needsSetup) throw redirect({ to: '/setup' })
     return { signedIn: Boolean(user), host: hostOf(shortBase) }
@@ -14,8 +31,16 @@ export const Route = createFileRoute('/')({
 })
 
 const FEATURES = [
-  { icon: BarChart3, title: 'See where clicks come from', text: 'Countries, referrers, devices, and bots for every link.' },
-  { icon: CalendarClock, title: 'Decide when links work', text: 'Start and expiry times, click limits, and a fallback address.' },
+  {
+    icon: BarChart3,
+    title: 'See where clicks come from',
+    text: 'Countries, referrers, devices, and bots for every link.',
+  },
+  {
+    icon: CalendarClock,
+    title: 'Decide when links work',
+    text: 'Start and expiry times, click limits, and a fallback address.',
+  },
   { icon: LockKeyhole, title: 'Password-protect links', text: 'Ask visitors for a password before they continue.' },
 ]
 

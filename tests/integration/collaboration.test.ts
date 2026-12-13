@@ -51,6 +51,123 @@ describe('workspace collaboration', { skip }, () => {
     owner = await createUser({ twoFactorEnabled: true })
     org = (await request(owner, { org: '', action: 'createOrg', name: 'Operations' })).org
   })
+  test('main navigation preserves workspace scope and hides tools for workspace guests', async () => {
+    const header = async (id: string, path: string) => {
+      const response = await fetch(app.baseUrl + path, { headers: { cookie: await sessionCookie(app, id) } })
+      assert.equal(response.status, 200)
+      const html = await response.text()
+      const main = html.match(/<nav aria-label="Main"[^>]*>([\s\S]*?)<\/nav>/)
+      assert.ok(main)
+      return main[1]
+    }
+    const personal = await header(owner, '/dashboard')
+    assert.match(personal, /href="\/dashboard" aria-current="page"/)
+    const workspace = '/dashboard/workspaces?org=' + org
+    const tools = '/dashboard/tools?org=' + org
+    const team = await header(owner, tools)
+    assert.ok(team.includes('href="' + workspace + '"'))
+    assert.ok(team.includes('href="' + tools + '" aria-current="page"'))
+    const guest = await header(await invite('guest'), workspace)
+    assert.ok(guest.includes('href="' + workspace + '"'))
+    assert.doesNotMatch(guest, /dashboard\/tools/)
+  })
+  test('QR Studio is scoped, owner-enabled, and independent of shortcut settings', async () => {
+    const member = await invite(),
+      guest = await invite('guest')
+    const toggle = { action: 'studioToggle', enable: 'on' }
+    const load = { action: 'studioLoad' }
+    await request(owner, load, 403)
+    await request(member, toggle, 403)
+    await request(owner, toggle)
+    await request(guest, load, 403)
+    await request(owner, { action: 'team', name: 'Print' })
+    const team = (await request(owner, {})).groups[0].id
+    await request(owner, { action: 'teamMember', user: member, team, role: 'viewer' })
+    await request(owner, { action: 'teamTools', team, tools: 'on', studioPin: 'on' })
+    assert.equal((await request(member, {})).studio.defaults.studio, true)
+    await request(member, { action: 'preferences', studioPin: 'hide', operations: 'hide' })
+    assert.equal((await request(member, {})).studio.defaults.studio, false)
+    const { id } = await request(owner, { action: 'create', url: 'https://example.com/a', code: 'printme' })
+    const place = {
+      action: 'studioPlace',
+      link: id,
+      label: 'Office',
+      owner: 'Ops',
+      run: 'Run 1',
+      quantity: '1',
+      job: 'test00000000000000001',
+    }
+    await request(member, place, 403)
+    await request(owner, place)
+    const status = await request(owner, { features: 'on' })
+    assert.equal(status.studio.counts.active, 1)
+    assert.equal((await request(member, load)).inventory.length, 0)
+    const url = app.baseUrl + '/q/' + place.job
+    const anon = await fetch(url, { redirect: 'manual' })
+    assert.equal(anon.status, 302)
+    assert.equal(anon.headers.get('location'), '/login?redirect=' + encodeURIComponent('/q/' + place.job))
+    const res = await fetch(url, { redirect: 'manual', headers: { cookie: await sessionCookie(app, owner) } })
+    assert.equal(res.headers.get('location'), 'https://example.com/a')
+    await request(owner, { action: 'settings' })
+    assert.equal((await request(owner, load)).inventory[0].visits, null)
+    await request(owner, { action: 'remove', user: member })
+    await request(member, load, 403)
+    await request(owner, { action: 'studioToggle' }, 403)
+    await request(owner, { action: 'studioToggle', confirm: 'keep' })
+    await request(owner, load, 403)
+  })
+  test('installation policy blocks new jobs and exports without removing quick downloads', async () => {
+    org = ''
+    const admin = await createUser({ role: 'admin', twoFactorEnabled: true })
+    const cookie = await sessionCookie(app, admin)
+    const account = await sessionCookie(app, owner)
+    await query("insert into links(id,code,user_id,url) values('poster','poster',$1,'https://example.com')", [owner])
+    await request(owner, { action: 'studioToggle', enable: 'on' })
+    try {
+      await callServerFn(app, 'setStudioPolicy', false, cookie)
+      await request(owner, { action: 'studioCheck' }, 403)
+      await callServerFn(app, 'setStudioPolicy', true, account)
+      await request(owner, { action: 'studioLoad' }, 403)
+      const png = await fetch(app.baseUrl + '/api/qr/poster', { headers: { cookie: account } })
+      assert.equal(png.headers.get('content-type'), 'image/png')
+      await callServerFn(app, 'setStudioPolicy', true, cookie)
+      await request(owner, { action: 'studioCheck' })
+    } finally {
+      await query('delete from instance_options')
+    }
+  })
+  test('placement URLs follow managed links, retain password checks and retire independently', async () => {
+    org = ''
+    const link = 'qr-link'
+    await query("insert into links(id,code,user_id,url) values($1,'flyer',$2,'https://example.com/a')", [link, owner])
+    await request(owner, { action: 'studioToggle', enable: 'on' })
+    const job = 'qrjob0000000000000'
+    const place = { action: 'studioPlace', link, label: 'Shop', owner: 'Alex', run: 'May', quantity: '60', job }
+    await request(owner, place)
+    await request(owner, place)
+    const inventory = async () => (await request(owner, { action: 'studioLoad' })).inventory
+    assert.equal((await inventory()).length, 1)
+    const hit = () => fetch(app.baseUrl + '/q/' + job, { redirect: 'manual' })
+    assert.equal((await hit()).headers.get('location'), 'https://example.com/a')
+    await fetch(app.baseUrl + '/flyer', { redirect: 'manual' })
+    const p = (await inventory())[0]
+    assert.equal(p.visits, 1)
+    assert.equal(p.ordinary, 1)
+    await query("update links set code='flyer2',url='https://example.com/b' where id=$1", [link])
+    assert.equal((await inventory())[0].changed, true)
+    await request(owner, { action: 'studioVerify', resource: job, link })
+    assert.equal((await inventory())[0].changed, false)
+    await request(owner, { action: 'studioToggle', confirm: 'keep' })
+    assert.equal((await hit()).headers.get('location'), 'https://example.com/b')
+    await query("update links set password_hash='protected' where id=$1", [link])
+    assert.match(await (await hit()).text(), /password/i)
+    await request(owner, { action: 'studioToggle', enable: 'on' })
+    await request(owner, { action: 'studioRetire', resource: job, link })
+    assert.equal((await hit()).status, 404)
+    assert.ok(
+      (await query("select event_id from resource_events where resource_id=$1 and kind='resource.used'", [job])).length,
+    )
+  })
   test('starting small, enabling hierarchy, and changing reporting lines never grants link access', async () => {
     const previous = org
     await request(owner, { action: 'team', name: 'External' })

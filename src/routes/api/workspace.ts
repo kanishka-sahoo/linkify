@@ -19,7 +19,7 @@ async function handle({ request }: { request: Request }) {
       !request.headers.get('content-type')?.startsWith('application/json')
     )
       return json({ error: 'Invalid origin or content type' }, 403)
-    const data = await readJsonLimited(request, 16384)
+    const data = await readJsonLimited(request, 98304)
     if (
       !data ||
       typeof data !== 'object' ||
