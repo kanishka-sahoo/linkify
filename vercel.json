@@ -21,6 +21,7 @@
     }
   ],
   "crons": [
+    { "path": "/api/internal/monitor", "schedule": "7 3 * * *" },
     { "path": "/api/internal/cleanup", "schedule": "17 3 * * *" }
   ]
 }

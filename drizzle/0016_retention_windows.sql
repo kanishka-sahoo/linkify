@@ -1,0 +1,1 @@
+ALTER TABLE "controls" ADD COLUMN "windows" jsonb DEFAULT '{}'::jsonb NOT NULL;

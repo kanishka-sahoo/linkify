@@ -3,7 +3,7 @@ import { and, eq } from 'drizzle-orm'
 import { db } from '~/lib/db'
 import { links } from '~/lib/schema'
 import { resolveApiKey, hasApiScope } from '~/lib/keys'
-import { ownedByClause } from '~/lib/links'
+import { scopedLinks } from '~/lib/link-access'
 import { getClickStats } from '~/lib/stats'
 
 function json(data: unknown, status = 200) {
@@ -20,11 +20,11 @@ export const Route = createFileRoute('/api/v1/links/$id/stats')({
         const key = await resolveApiKey(request)
         if (!key) return json({ error: 'Unauthorized' }, 401)
         if (!hasApiScope(key, 'stats:read')) return json({ error: 'Forbidden' }, 403)
-        const owned = ownedByClause({ id: key.userId, role: key.role })
+        const owned = scopedLinks({ id: key.userId, role: key.role, organizationId: key.organizationId }, 'stats')
         const [link] = await db
           .select()
           .from(links)
-          .where(owned ? and(eq(links.id, params.id), owned) : eq(links.id, params.id))
+          .where(and(eq(links.id, params.id), owned))
         if (!link) return json({ error: 'Not found' }, 404)
 
         const url = new URL(request.url)

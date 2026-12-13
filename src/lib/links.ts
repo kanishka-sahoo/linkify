@@ -3,8 +3,9 @@ import { createServerFn } from '@tanstack/react-start'
 import { getRequestHeaders } from '@tanstack/react-start/server'
 import { nanoid } from 'nanoid'
 import { and, desc, eq, inArray, sql } from 'drizzle-orm'
+import { credentialAllowed } from './workspace-auth'
 import { db } from './db'
-import { clicks, links, apiKeys, user as userTable } from './schema'
+import { clicks, links, revisions, apiKeys, user as userTable } from './schema'
 import { auth } from './auth'
 import { generateApiKey, hashPassword } from './keys'
 import { API_SCOPES, type ApiScope } from './api-scopes'
@@ -15,7 +16,7 @@ import {
   normalizeTags, parseLinkInput, safeLink, validateCode,
 } from './link-domain'
 import { getClickStats, previousClicks } from './stats'
-import { accessibleById, ownedByClause } from './link-access'
+import { canWritePersonalLinks, personalLinkById, personalLinks } from './link-access'
 import { compareDays, seriesStart } from './click-stats'
 import { parseClickLogCursor, parseClickLogFilter, queryClickLog, withoutPersonalData } from './click-log'
 
@@ -24,7 +25,7 @@ export {
   safeLink, validateCode, validateUrl,
 } from './link-domain'
 export type { LinkInput, LinkStatus, SafeLink } from './link-domain'
-export { ownedByClause } from './link-access'
+export { personalLinks } from './link-access'
 
 async function requireUser() {
   const session = await auth.api.getSession({ headers: getRequestHeaders() })
@@ -37,7 +38,7 @@ async function requireUser() {
 /** requireUser() for anything that changes data; guests are read-only. */
 async function requireEditor() {
   const user = await requireUser()
-  if (isGuest(user)) throw new Error(GUEST_READ_ONLY)
+  if (!canWritePersonalLinks(user)) throw new Error(GUEST_READ_ONLY)
   return user
 }
 
@@ -72,7 +73,7 @@ function parseIds(input: unknown) {
 
 export const listLinks = createServerFn({ method: 'GET' }).handler(async () => {
   const user = await requireUser()
-  const owned = ownedByClause(user)
+  const owned = personalLinks(user, 'view')
   const rows = await db
     .select()
     .from(links)
@@ -131,8 +132,8 @@ export const editLinkField = createServerFn({ method: 'POST' })
   .handler(async ({ data }) => {
     const actor = await requireEditor()
     const { id, ...fields } = data
-    const [row] = await db.update(links).set({ ...fields, updatedAt: new Date() })
-      .where(accessibleById(id, actor)).returning({ id: links.id })
+    const [row] = await db.update(links).set({ ...fields, changedBy: actor.id, changeReason: 'Inline edit', updatedAt: new Date() })
+      .where(personalLinkById(id, actor, 'edit')).returning({ id: links.id })
     if (!row) throw new Error('Link not found')
     await auditEvent({ action: 'link.updated', actorUserId: actor.id, targetType: 'link',
       targetId: id, headers: getRequestHeaders() })
@@ -151,7 +152,7 @@ export const updateLink = createServerFn({ method: 'POST' })
   })
   .handler(async ({ data }) => {
     const user = await requireEditor()
-    const owned = ownedByClause(user)
+    const owned = personalLinks(user, 'edit')
     const url = data.url
     const code = data.code!
 
@@ -179,9 +180,9 @@ export const updateLink = createServerFn({ method: 'POST' })
           : data.password
             ? { passwordHash: hashPassword(data.password) }
             : {}),
-        updatedAt: new Date(),
+        changedBy: user.id, changeReason: 'Dashboard', updatedAt: new Date(),
       })
-      .where(owned ? and(eq(links.id, data.id), owned) : eq(links.id, data.id))
+      .where(and(eq(links.id, data.id), owned))
       .returning()
     if (!row) throw new Error('Link not found')
     if (row.privacyEnabled) {
@@ -200,10 +201,10 @@ export const deleteLink = createServerFn({ method: 'POST' })
   .validator((input: unknown) => ({ id: parseId(input) }))
   .handler(async ({ data }) => {
     const user = await requireEditor()
-    const owned = ownedByClause(user)
+    const owned = personalLinks(user, 'delete')
     const [row] = await db
       .delete(links)
-      .where(owned ? and(eq(links.id, data.id), owned) : eq(links.id, data.id))
+      .where(and(eq(links.id, data.id), owned))
       .returning({ id: links.id })
     if (!row) throw new Error('Link not found')
     await auditEvent({
@@ -218,10 +219,10 @@ export const bulkDeleteLinks = createServerFn({ method: 'POST' })
   .handler(async ({ data }) => {
     const user = await requireEditor()
     if (data.ids.length === 0) return { ok: true, count: 0 }
-    const owned = ownedByClause(user)
+    const owned = personalLinks(user, 'delete')
     const rows = await db
       .delete(links)
-      .where(owned ? and(inArray(links.id, data.ids), owned) : inArray(links.id, data.ids))
+      .where(and(inArray(links.id, data.ids), owned))
       .returning({ id: links.id })
     await auditEvent({
       action: 'link.bulk_deleted', actorUserId: user.id, targetType: 'link',
@@ -235,11 +236,11 @@ export const bulkExpireLinks = createServerFn({ method: 'POST' })
   .handler(async ({ data }) => {
     const user = await requireEditor()
     if (data.ids.length === 0) return { ok: true, count: 0 }
-    const owned = ownedByClause(user)
+    const owned = personalLinks(user, 'edit')
     const rows = await db
       .update(links)
-      .set({ expiresAt: new Date(), updatedAt: new Date() })
-      .where(owned ? and(inArray(links.id, data.ids), owned) : inArray(links.id, data.ids))
+      .set({ expiresAt: new Date(), changedBy: user.id, changeReason: 'Bulk expiry', updatedAt: new Date() })
+      .where(and(inArray(links.id, data.ids), owned))
       .returning({ id: links.id })
     await auditEvent({
       action: 'link.bulk_expired', actorUserId: user.id, targetType: 'link',
@@ -293,13 +294,13 @@ export const bulkUpdateLinks = createServerFn({ method: 'POST' })
       if (isGuest(owner)) throw new Error("Links can't be transferred to a guest account")
       if (owner.deactivatedAt) throw new Error("Links can't be transferred to a deactivated account")
     }
-    const owned = ownedByClause(actor)
+    const owned = personalLinks(actor, data.ownerId ? 'transfer' : 'edit')
     const rows = await db
       .select()
       .from(links)
-      .where(owned ? and(inArray(links.id, data.ids), owned) : inArray(links.id, data.ids))
+      .where(and(inArray(links.id, data.ids), owned))
 
-    await Promise.all(rows.map((row) => {
+    const changes = await Promise.all(rows.map((row) => {
       const removed = new Set(data.removeTags)
       const tags = normalizeTags([...row.tags.filter((tag) => !removed.has(tag)), ...(data.addTags ?? [])])
       const startsAt = data.startsAt === undefined ? row.startsAt : data.startsAt ? new Date(data.startsAt) : null
@@ -311,14 +312,15 @@ export const bulkUpdateLinks = createServerFn({ method: 'POST' })
         ...(data.expiresAt !== undefined ? { expiresAt } : {}),
         ...(data.ownerId ? { userId: data.ownerId } : {}),
         tags,
-        updatedAt: new Date(),
-      }).where(eq(links.id, row.id))
+        changedBy: actor.id, changeReason: 'Bulk edit', updatedAt: new Date(),
+      }).where(and(eq(links.id, row.id), owned)).returning({ id: links.id })
     }))
+    const changed = changes.flat()
     await auditEvent({
       action: 'link.bulk_updated', actorUserId: actor.id, targetType: 'link',
-      headers: getRequestHeaders(), metadata: { ids: rows.map((row) => row.id), ownerId: data.ownerId },
+      headers: getRequestHeaders(), metadata: { ids: changed.map((row) => row.id), ownerId: data.ownerId },
     })
-    return { ok: true, count: rows.length }
+    return { ok: true, count: changed.length }
   })
 
 type ImportConflictMode = 'skip' | 'replace' | 'generate'
@@ -348,11 +350,11 @@ export const importLinks = createServerFn({ method: 'POST' })
       try {
         const input = parseLinkInput(raw)
         let code = input.code ?? nanoid(7)
-        let [existing] = await db.select().from(links).where(eq(links.code, code))
+        let [existing] = await db.select({ id: links.id }).from(links).where(eq(links.code, code))
         if (existing && data.conflict === 'generate') {
           do {
             code = nanoid(7)
-            ;[existing] = await db.select().from(links).where(eq(links.code, code))
+            ;[existing] = await db.select({ id: links.id }).from(links).where(eq(links.code, code))
           } while (existing)
         }
         if (existing && data.conflict === 'skip') {
@@ -371,16 +373,16 @@ export const importLinks = createServerFn({ method: 'POST' })
           maxClicks: input.maxClicks ?? null,
           privacyEnabled: input.privacyEnabled ?? false,
           ...(input.password ? { passwordHash: hashPassword(input.password) } : {}),
-          updatedAt: new Date(),
+          changedBy: actor.id, changeReason: 'CSV import', updatedAt: new Date(),
         }
         if (existing) {
-          const owned = ownedByClause(actor)
-          if (owned && existing.userId !== actor.id) {
+          const [replaced] = await db.update(links).set(values)
+            .where(personalLinkById(existing.id, actor, 'edit')).returning({ id: links.id })
+          if (!replaced) {
             skipped += 1
             errors.push({ row: index + 2, message: `/${code} belongs to another user` })
             continue
           }
-          await db.update(links).set(values).where(eq(links.id, existing.id))
           if (input.privacyEnabled) {
             await db.update(clicks)
               .set({ ip: null, city: null, userAgent: null })
@@ -408,7 +410,7 @@ export const importLinks = createServerFn({ method: 'POST' })
  * The link with this code if the current user may view it. Invalid, unknown,
  * and other users' codes all throw notFound() so existence isn't leaked.
  */
-async function viewableLink(rawCode: string) {
+async function viewableLink(rawCode: string, action: 'stats' | 'log') {
   const user = await requireUser()
   let code: string
   try {
@@ -416,11 +418,11 @@ async function viewableLink(rawCode: string) {
   } catch {
     throw notFound()
   }
-  const owned = ownedByClause(user)
+  const owned = personalLinks(user, action)
   const [link] = await db
     .select()
     .from(links)
-    .where(owned ? and(eq(links.code, code), owned) : eq(links.code, code))
+    .where(and(eq(links.code, code), owned))
   if (!link) throw notFound()
   return { link, user }
 }
@@ -434,16 +436,20 @@ export const getLinkStats = createServerFn({ method: 'GET' })
     }
   })
   .handler(async ({ data }) => {
-    const { link } = await viewableLink(data.code)
+    const { link } = await viewableLink(data.code, 'stats')
     const days = Math.min(Math.max(data.days ?? 30, 1), 365)
     const now = new Date()
-    const [stats, previous] = await Promise.all([
+    const [stats, previous, changes] = await Promise.all([
       getClickStats(link.id, days, now), previousClicks(link.id, days, now),
+      db.select({ day: sql<string>`to_char(${revisions.createdAt},'YYYY-MM-DD')` })
+        .from(revisions).where(and(eq(revisions.linkId, link.id), sql`${revisions.revision} > 1`,
+          sql`${revisions.createdAt} >= ${seriesStart(days, now).toISOString()}::timestamp`)),
     ])
     const { country, referrer, browser, os, device } = stats.breakdowns
 
     return {
       link: safeLink(link),
+      changedDays: [...new Set(changes.map(row => row.day))],
       series: compareDays(stats.series, previous),
       byCountry: country,
       byReferrer: referrer.slice(0, 12),
@@ -470,14 +476,14 @@ export const getClickLog = createServerFn({ method: 'GET' })
     }
   })
   .handler(async ({ data }) => {
-    const { link, user } = await viewableLink(data.code)
+    const { link, user } = await viewableLink(data.code, 'log')
     const page = await queryClickLog(link.id, data.filter, data.cursor, CLICK_LOG_PAGE_SIZE)
     // Guest credentials are shared, so visitors' IPs and user agents stay private.
     return isGuest(user) ? { ...page, clicks: page.clicks.map(withoutPersonalData) } : page
   })
 
 export const getOverview = createServerFn({ method: 'GET' }).handler(async () => {
-  const owned = ownedByClause(await requireUser())
+  const owned = personalLinks(await requireUser(), 'stats')
   const start = seriesStart(30).toISOString().slice(0, 10)
   // Group once across visible links. Never issue one query per row.
   const { rows } = await db.execute<{ id: string | null, bucket: number, count: number, bots: number, visitors: number }>(sql`
@@ -485,7 +491,7 @@ export const getOverview = createServerFn({ method: 'GET' }).handler(async () =>
       count(*)::int as count, count(*) filter (where ${clicks.isBot})::int as bots,
       count(distinct ${clicks.visitorHash}) filter (where not ${clicks.isBot})::int as visitors
     from ${clicks} join ${links} on ${links.id} = ${clicks.linkId}
-    where ${clicks.timestamp} >= ${start}::timestamp and ${clicks.outcome} = 'redirected' and ${owned ?? sql`true`}
+    where ${clicks.timestamp} >= ${start}::timestamp and ${clicks.outcome} = 'redirected' and ${owned}
     group by grouping sets ((1, 2), ())`)
   const totals = rows.find(row => row.id === null)
   const daily: number[] = Array(30).fill(0)
@@ -516,10 +522,11 @@ export const createApiKey = createServerFn({ method: 'POST' })
     if (!Array.isArray(scopes) || scopes.length === 0 || scopes.some((scope) => !API_SCOPES.includes(scope as ApiScope))) {
       throw new Error('Select at least one valid API scope')
     }
-    return { name: value.name, expiresInDays, scopes: [...new Set(scopes)] as ApiScope[] }
+    return { organizationId: typeof value.organizationId === 'string' ? value.organizationId : null, name: value.name, expiresInDays, scopes: [...new Set(scopes)] as ApiScope[] }
   })
   .handler(async ({ data }) => {
     const user = await requireEditor()
+    if (!await credentialAllowed(user.id, data.organizationId)) throw new Error('Workspace unavailable')
     const [{ value: keyCount }] = await db
       .select({ value: sql<number>`count(*)::int` })
       .from(apiKeys)
@@ -531,7 +538,7 @@ export const createApiKey = createServerFn({ method: 'POST' })
       .insert(apiKeys)
       .values({
         id: nanoid(), name: data.name.trim(), keyHash, keyPrefix, userId: user.id,
-        scopes: data.scopes, expiresAt,
+        scopes: data.scopes, organizationId: data.organizationId, expiresAt,
       })
       .returning()
     await auditEvent({

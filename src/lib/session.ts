@@ -14,7 +14,21 @@ export const getBootstrap = createServerFn({ method: 'GET' }).handler(async () =
   const session = await auth.api.getSession({ headers: getRequestHeaders() })
   // A valid session proves at least one user exists — skip the count query.
   const shortBase = process.env.APP_BASE_URL?.replace(/\/$/, '')
-  if (session) return { needsSetup: false, user: session.user, shortBase }
+  const saml = !!(
+    process.env.SAML_ENTRY_POINT?.startsWith('https://') &&
+    process.env.SAML_ISSUER &&
+    process.env.SAML_CERT &&
+    process.env.SCIM_ORG_ID &&
+    shortBase?.startsWith('https://')
+  )
+  const oidc = !!(
+    process.env.OIDC_ISSUER &&
+    process.env.OIDC_CLIENT_ID &&
+    process.env.OIDC_CLIENT_SECRET &&
+    process.env.OIDC_JWKS_URL &&
+    process.env.SCIM_ORG_ID
+  )
+  if (session) return { saml, oidc, needsSetup: false, user: session.user, shortBase }
   const [{ value }] = await db.select({ value: count() }).from(user)
-  return { needsSetup: value === 0, user: null, shortBase }
+  return { saml, oidc, needsSetup: value === 0, user: null, shortBase }
 })

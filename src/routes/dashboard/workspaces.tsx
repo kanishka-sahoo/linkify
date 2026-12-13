@@ -1,0 +1,1095 @@
+import { Operations } from '~/components/operations'
+import { createFileRoute, Link } from '@tanstack/react-router'
+import { useEffect, useState, type ReactNode, type FormEvent } from 'react'
+import {
+  Building2,
+  ChevronRight,
+  Copy,
+  Star,
+  History,
+  Search,
+  ExternalLink,
+  Activity,
+  Users,
+  ArrowLeft,
+} from 'lucide-react'
+import { toast } from 'sonner'
+import { Button } from '~/components/ui/button'
+import { Input } from '~/components/ui/input'
+import type { workspaceData } from '~/lib/workspace.server'
+
+export const Route = createFileRoute('/dashboard/workspaces')({ component: Workspaces })
+type Data = Awaited<ReturnType<typeof workspaceData>>
+type Fields = Record<string, string>
+type Run = (action: string, data?: Fields) => Promise<void>
+const field = 'rounded-md border border-input bg-background px-2 py-2 text-sm max-w-full'
+const line = 'flex flex-wrap items-center gap-2'
+function Form({
+  action,
+  run,
+  children,
+  label,
+  extra = {},
+}: {
+  action: string
+  run: Run
+  children?: ReactNode
+  label: string
+  extra?: Fields
+}) {
+  function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    const values = Object.fromEntries(new FormData(e.currentTarget)) as Fields
+    if (values.expires) values.expires = new Date(values.expires).toISOString()
+    void run(action, { ...values, ...extra })
+  }
+  return (
+    <form className={line} onSubmit={submit}>
+      {children}
+      <Button size="sm">{label}</Button>
+    </form>
+  )
+}
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="grid min-w-0 gap-4 py-5">
+      <h2 className="font-semibold">{title}</h2>
+      {children}
+    </section>
+  )
+}
+function download(name: string, text: string) {
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' }))
+  a.download = name
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+}
+const date = (v: Date) => new Date(v).toLocaleString()
+function Workspaces() {
+  const { user, shortBase } = Route.useRouteContext()
+  const [data, setData] = useState<Data>()
+  const [loc, setLoc] = useState<{ org: string; id: string; [key: string]: string }>()
+  const [tab, setTab] = useState('Links')
+  const [search, setSearch] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [secret, setSecret] = useState('')
+  const [saved, setSaved] = useState<string[]>([])
+  const [recent, setRecent] = useState<string[]>([])
+  const key = 'workspace:' + user.id
+  const prefix = key + ':' + (loc?.org ?? '')
+  useEffect(() => {
+    try {
+      setSaved(JSON.parse(localStorage.getItem(prefix + ':favorites') ?? '[]'))
+      const previous: string[] = JSON.parse(localStorage.getItem(prefix + ':recent') ?? '[]')
+      const next = loc?.id ? [loc.id, ...previous.filter((id) => id !== loc.id)].slice(0, 20) : previous
+      setRecent(next)
+      localStorage.setItem(prefix + ':recent', JSON.stringify(next))
+    } catch {
+      setSaved([])
+      setRecent([])
+    }
+  }, [prefix, loc?.id])
+  function favorite(id: string) {
+    const next = saved.includes(id) ? saved.filter((x) => x !== id) : [...saved, id]
+    setSaved(next)
+    localStorage.setItem(prefix + ':favorites', JSON.stringify(next))
+  }
+  useEffect(() => {
+    const params = new URLSearchParams(location.search)
+    setLoc({ org: params.get('org') ?? localStorage.getItem(key) ?? '', id: params.get('id') ?? '' })
+  }, [key])
+  useEffect(() => {
+    if (!loc || user.role === 'guest') return
+    const controller = new AbortController()
+    setError('')
+    fetch('/api/workspace?' + new URLSearchParams(loc), { signal: controller.signal, cache: 'no-store' })
+      .then(async (r) => {
+        const body = await r.json()
+        if (!r.ok) throw Error(body.error)
+        if (!controller.signal.aborted) setData(body)
+      })
+      .catch((e) => {
+        if (!controller.signal.aborted) setError(e.message)
+      })
+    return () => controller.abort()
+  }, [loc])
+  function go(org = '', id = '') {
+    localStorage.setItem(key, org)
+    setTab('Links')
+    setSecret('')
+    setData(undefined)
+    setSearch('')
+    setLoc({ org, id })
+    history.replaceState(history.state, '', '/dashboard/workspaces?' + new URLSearchParams({ org, id }))
+  }
+  if (user.role === 'guest')
+    return (
+      <p>
+        Guest accounts can view shared links on the{' '}
+        <Link className="text-primary" to="/dashboard">
+          Links page
+        </Link>
+        .
+      </p>
+    )
+  if (error)
+    return (
+      <div role="alert">
+        {error} <Button onClick={() => go()}>Go to personal workspace</Button>
+      </div>
+    )
+  if (!data || !loc) return <p role="status">Loading workspace…</p>
+  const { current: w, all, manage, detail: l } = data
+  const org = loc.org
+  const run: Run = async (action, values = {}) => {
+    if (busy) return
+    if (action === 'assign' && !confirm('Change who manages this link? You may lose access.')) return
+    setBusy(true)
+    setSecret('')
+    async function send(operation: string, fields: Fields) {
+      const res = await fetch('/api/workspace', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ ...loc, ...fields, action: operation }),
+      })
+      const result = await res.json()
+      if (!res.ok) throw Error(result.error)
+      return result
+    }
+    try {
+      if (action === 'transfer' || action === 'remove') {
+        const { counts } = await send(action === 'transfer' ? 'previewTransfer' : 'previewRemoval', values)
+        const note =
+          action === 'transfer'
+            ? 'The code stays the same. Sign-in becomes required. Click history and placements move with the link. Previous revisions, monitoring and personal guest access are removed.'
+            : 'You will take over unassigned links. Team links stay with their teams. Membership, grants and workspace credentials will be removed.'
+        if (
+          !confirm(
+            note +
+              '\n\n' +
+              Object.entries(counts)
+                .map(([k, v]) => k + ' — ' + v)
+                .join('\n') +
+              '\n\nContinue?',
+          )
+        )
+          return
+        if (action === 'transfer') values.revision = String(counts.revision)
+      }
+      if (action === 'revoke') {
+        const { affected } = await send('previewRevoke', values)
+        const summary = affected
+          .map((row: { name: string; remaining: string[] }) => row.name + ' — ' + (row.remaining.join(', ') || 'none'))
+          .join('\n')
+        if (!confirm('Revoke this grant? Remaining permissions after revocation\n' + summary)) return
+      }
+      if (
+        action === 'restore' &&
+        !confirm(
+          'Restore this configuration as a new revision? Current permissions, privacy and password will stay in place.',
+        )
+      )
+        return
+      if (action === 'audience' && values.audience === 'public') {
+        if (!confirm('Anyone with this URL will be able to follow the link. Publish publicly?')) return
+        values.confirm = 'yes'
+      }
+      if (action === 'delete' && !confirm('Permanently delete this link and its analytics?')) return
+      const result = await send(action, values)
+      if (action === 'export') {
+        download('linkify-' + values.format + '.json', JSON.stringify(result, null, 2))
+        download(
+          (
+            { cloudflare: 'worker.mjs', netlify: '_redirects', vercel: 'vercel.json', html: 'index.html' } as Record<
+              string,
+              string
+            >
+          )[values.format] ?? 'links.' + values.format,
+          result.config,
+        )
+        return
+      }
+      if (result.proposal) {
+        go(org)
+        setTab('Operations')
+        toast.success('Publication draft saved. An independent manager must approve it.')
+        return
+      }
+      if (result.org || result.id || action === 'delete' || action === 'assign' || action === 'member')
+        go(result.org ?? org, result.id ?? '')
+      else setLoc({ ...loc })
+      if (result.token || result.secret) setSecret(result.token || result.secret)
+      toast.success(action === 'check' ? 'Check complete' : 'Saved')
+    } catch (e) {
+      toast.error((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  const pages = (key: string, next: string | null) => (
+    <div className={line}>
+      {loc[key] && (
+        <Button variant="ghost" onClick={() => setLoc({ ...loc, [key]: '' })}>
+          First page
+        </Button>
+      )}
+      {next && (
+        <Button variant="outline" onClick={() => setLoc({ ...loc, [key]: next })}>
+          Next page
+        </Button>
+      )}
+    </div>
+  )
+  const guest = w?.role === 'guest'
+  const filtered = data.list.filter(
+    (x) =>
+      (tab !== 'Favorites' || saved.includes(x.id)) &&
+      (tab !== 'Recent' || recent.includes(x.id)) &&
+      (tab !== 'My teams' || data.roster.some((r) => r.teamId === x.team && r.userId === user.id)) &&
+      (tab !== 'Directory' || (x.listed && x.permissions.includes('open'))) &&
+      (tab !== 'Shared with me' || (x.permissions.includes('open') && !x.permissions.includes('manage'))) &&
+      [x.title, x.code, data.groups.find((g) => g.id === x.team)?.name]
+        .join(' ')
+        .toLowerCase()
+        .includes(search.toLowerCase()),
+  )
+  if (tab === 'Recent') filtered.sort((a, b) => recent.indexOf(a.id) - recent.indexOf(b.id))
+  return (
+    <fieldset disabled={busy} className="min-w-0 space-y-5 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className={line}>
+          <Building2 className="size-5 text-primary" />
+          <h1 className="text-xl font-semibold tracking-tight">{w?.name ?? 'Personal workspace'}</h1>
+          {w && <span className="text-muted-foreground">{w.role}</span>}
+        </div>
+        <div className={line}>
+          {!!all.length && (
+            <select aria-label="Switch workspace" value={org} className={field} onChange={(e) => go(e.target.value)}>
+              <option value="">Personal</option>
+              {all.map((x) => (
+                <option key={x.id} value={x.id}>
+                  {x.name}
+                </option>
+              ))}
+            </select>
+          )}
+          {w && (
+            <Button variant="outline" onClick={() => go()}>
+              Join or create
+            </Button>
+          )}
+        </div>
+      </div>
+      {secret && (
+        <div className="rounded-lg border border-primary bg-background p-4" role="status">
+          Copy this once and keep it private.
+          <code className="mx-3 break-all">{secret}</code>
+          <Button size="sm" onClick={() => navigator.clipboard.writeText(secret)}>
+            Copy
+          </Button>
+        </div>
+      )}
+      {l ? (
+        <>
+          <Button variant="ghost" onClick={() => go(org)}>
+            <ArrowLeft />
+            All links
+          </Button>
+          {w && !guest && (
+            <form
+              className={line}
+              onSubmit={(e) => {
+                e.preventDefault()
+                setLoc({ ...loc, memberAfter: '', person: String(new FormData(e.currentTarget).get('person') || '') })
+              }}
+            >
+              <Input name="person" placeholder="Name or exact email" className="max-w-56" />
+              <Button variant="outline">Find recipients</Button>
+              {pages('memberAfter', data.memberNext)}
+            </form>
+          )}
+          {l.perms.includes('edit') && (
+            <div className={line}>
+              {l.protected && <span>Protected · An independent manager must approve changes.</span>}
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setLoc({ ...loc, id: '', initial: l.id })
+                  setTab('Operations')
+                  history.replaceState(history.state, '', '/dashboard/workspaces?' + new URLSearchParams({ org }))
+                }}
+              >
+                Routing, drafts & automation
+              </Button>
+            </div>
+          )}
+          <Inspector data={data} run={run} base={shortBase ?? location.origin} />
+        </>
+      ) : (
+        <>
+          <div className="flex flex-wrap gap-x-4 border-b">
+            {[
+              'Links',
+              ...(!guest ? ['Operations'] : []),
+              'Favorites',
+              'Recent',
+              ...(data.roster.some((r) => r.userId === user.id) ? ['My teams'] : []),
+              ...(w?.directory && !guest ? ['Directory'] : []),
+              ...(w ? ['Shared with me'] : []),
+              ...(w && !guest ? ['People & teams'] : []),
+              ...(manage ? ['Administration'] : []),
+              ...(!w ? ['Organizations'] : []),
+            ].map((name) => (
+              <button
+                key={name}
+                onClick={() => setTab(name)}
+                className={
+                  'flex cursor-pointer items-center gap-2 whitespace-nowrap border-b-2 py-3 font-medium ' +
+                  (tab === name ? 'border-primary text-primary' : 'border-transparent text-muted-foreground')
+                }
+              >
+                {name === 'People & teams' && <Users className="size-4" />}
+                {name}
+              </button>
+            ))}
+          </div>
+          <div className="divide-y rounded-xl border bg-card px-4 sm:px-6">
+            {w && !guest && ['People & teams', 'Administration'].includes(tab) && (
+              <form
+                className={line + ' py-3'}
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  setLoc({
+                    ...loc,
+                    ...(Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>),
+                    memberAfter: '',
+                  })
+                }}
+              >
+                <Input name="person" defaultValue={loc.person} placeholder="Name or exact email" className="max-w-56" />
+                <select className={field} name="role" aria-label="Filter by role">
+                  <option value="">All roles</option>
+                  {['owner', 'admin', 'member', 'guest'].map((r) => (
+                    <option key={r}>{r}</option>
+                  ))}
+                </select>
+                <select className={field} name="team" aria-label="Filter by team">
+                  <option value="">All teams</option>
+                  {data.groups.map((g) => (
+                    <option key={g.id} value={g.id}>
+                      {g.name}
+                    </option>
+                  ))}
+                </select>
+                <select className={field} name="state" aria-label="Filter by status">
+                  <option value="">Any status</option>
+                  <option>active</option>
+                  <option>suspended</option>
+                </select>
+                <Button>Find people</Button>
+                {pages('memberAfter', data.memberNext)}
+              </form>
+            )}
+            {tab === 'Administration' && pages('inventoryAfter', data.inventoryNext)}
+            {tab === 'Operations' ? (
+              <Operations data={data} initial={loc.initial} />
+            ) : tab === 'Organizations' ? (
+              <>
+                <Section title="Join an organization">
+                  <Form action="accept" run={run} label="Join">
+                    <Input name="token" placeholder="Invitation token" required className="max-w-sm" />
+                  </Form>
+                </Section>
+                {data.creation && (
+                  <Section title="Create an organization">
+                    {user.twoFactorEnabled ? (
+                      <Form action="createOrg" run={run} label="Create">
+                        <Input name="name" required placeholder="Organization name" className="max-w-sm" />
+                      </Form>
+                    ) : (
+                      <Link to="/dashboard/settings" className="text-primary">
+                        Enable two-factor authentication in Settings to create an organization.
+                      </Link>
+                    )}
+                  </Section>
+                )}
+              </>
+            ) : tab === 'People & teams' ? (
+              <People data={data} run={run} />
+            ) : tab === 'Administration' ? (
+              <>
+                {w?.role === 'owner' && (
+                  <Section title="Workspace features">
+                    <Form run={run} action="settings" label="Save settings">
+                      {(['directory', 'analytics', 'integrations'] as const).map((k) => (
+                        <label key={k} className="mr-3 capitalize">
+                          <input type="checkbox" name={k} defaultChecked={w[k]} /> {k}
+                        </label>
+                      ))}
+                    </Form>
+                  </Section>
+                )}
+                <Section title="Reassign stewardship">
+                  <p className="text-muted-foreground">
+                    Reassigning changes management access and is recorded in activity. The destination stays private.
+                  </p>
+                  {data.inventory
+                    .filter((x) => x.requested)
+                    .map((x) => (
+                      <p key={x.id} className="font-medium">
+                        Reassignment requested for /{x.code}
+                      </p>
+                    ))}
+                  <Form action="assign" run={run} label="Assign">
+                    <select className={field} required name="id" aria-label="Link to reassign">
+                      {data.inventory.map((x) => (
+                        <option key={x.id} value={x.id}>
+                          {x.requested ? 'Requested · ' : ''}/{x.code} ·{' '}
+                          {data.groups.find((g) => g.id === x.team)?.name ??
+                            data.members.find((m) => m.id === x.steward)?.name ??
+                            'Unassigned'}
+                        </option>
+                      ))}
+                    </select>
+                    <select className={field} name="user" aria-label="New steward">
+                      {data.members
+                        .filter((m) => m.role !== 'guest' && !m.suspended)
+                        .map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.name}
+                          </option>
+                        ))}
+                    </select>
+                    <select className={field} name="team" aria-label="New team">
+                      <option value="">Use selected person</option>
+                      {data.groups.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.name}
+                        </option>
+                      ))}
+                    </select>
+                  </Form>
+                </Section>
+                <Section title="Recent activity">
+                  {data.audit.map((a, i) => (
+                    <div key={i} className="grid gap-1 break-all sm:grid-cols-3">
+                      <span>{a.action}</span>
+                      <span>
+                        {data.members.find((m) => m.id === a.actor)?.name ?? a.actor} · {a.target}
+                      </span>
+                      <span className="text-muted-foreground">{date(a.at)}</span>
+                    </div>
+                  ))}
+                </Section>
+              </>
+            ) : (
+              <>
+                {tab === 'Links' && w && !guest && (
+                  <Section title="Create a members-only link">
+                    <Form action="create" run={run} label="Shorten">
+                      <Input
+                        name="url"
+                        type="url"
+                        required
+                        placeholder="Paste a destination URL"
+                        className="min-w-48 flex-1"
+                      />
+                      <Input name="code" placeholder="Custom code" className="max-w-40" />
+                      {data.roster.some((r) => r.userId === user.id && r.role !== 'viewer') && (
+                        <select className={field} name="team" aria-label="Link steward">
+                          <option value="">Managed by me</option>
+                          {data.groups
+                            .filter((g) =>
+                              data.roster.some((r) => r.teamId === g.id && r.userId === user.id && r.role !== 'viewer'),
+                            )
+                            .map((t) => (
+                              <option key={t.id} value={t.id}>
+                                {t.name}
+                              </option>
+                            ))}
+                        </select>
+                      )}
+                      <Input name="title" placeholder="Title" className="max-w-44" />
+                    </Form>
+                  </Section>
+                )}
+                <div className="flex items-center gap-2 py-4">
+                  <Search className="size-4 text-muted-foreground" />
+                  <Input
+                    type="search"
+                    value={search}
+                    onChange={(e) => {
+                      setSearch(e.target.value)
+                      setLoc({ ...loc, q: e.target.value, after: '' })
+                    }}
+                    placeholder="Find a link or team"
+                    className="max-w-sm"
+                  />
+                  {!w && (
+                    <Button asChild variant="outline" className="ml-auto">
+                      <Link to="/dashboard">New link</Link>
+                    </Button>
+                  )}
+                </div>
+                {pages('after', data.next)}
+                {filtered.map((x) => (
+                  <div key={x.id} className="flex items-center gap-2">
+                    <button
+                      aria-label={'Favorite /' + x.code}
+                      aria-pressed={saved.includes(x.id)}
+                      className="cursor-pointer p-1 text-muted-foreground"
+                      onClick={() => favorite(x.id)}
+                    >
+                      <Star className={saved.includes(x.id) ? 'size-4 fill-amber-400 text-amber-500' : 'size-4'} />
+                    </button>
+                    <button
+                      className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 py-4 text-left hover:text-primary"
+                      onClick={() => go(org, x.id)}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate font-mono font-medium">/{x.code}</div>
+                        <div className="truncate text-muted-foreground">
+                          {x.title || data.groups.find((g) => g.id === x.team)?.name}
+                        </div>
+                      </div>
+                      {x.health && (
+                        <span className={x.health === 'OK' ? 'text-green-700' : 'text-destructive'}>
+                          {x.backup ? 'Backup active' : x.health}
+                        </span>
+                      )}
+                      <span className="text-muted-foreground">
+                        {x.status === 'paused' ? 'Paused' : w ? x.audience : 'Personal'}
+                      </span>
+                      <ChevronRight className="size-4" />
+                    </button>
+                  </div>
+                ))}
+                {!filtered.length && (
+                  <p className="py-10 text-center text-muted-foreground">
+                    {search ? 'No matching links' : 'No links in this view yet.'}
+                  </p>
+                )}
+                {!guest && tab === 'Links' && (
+                  <details className="py-4">
+                    <summary className="cursor-pointer font-medium">Portable redirect exports</summary>
+                    <p className="my-3 text-muted-foreground">
+                      Only simple public redirects are included. Review for sensitive paths and remove obsolete exports
+                      when access changes.
+                    </p>
+                    <div className={line}>
+                      {['nginx', 'caddy', 'cloudflare', 'netlify', 'vercel', 'html'].map((format) => (
+                        <Button variant="outline" key={format} onClick={() => run('export', { format })}>
+                          {format}
+                        </Button>
+                      ))}
+                    </div>
+                  </details>
+                )}
+              </>
+            )}
+          </div>
+        </>
+      )}
+    </fieldset>
+  )
+}
+
+type Props = { data: Data; run: Run }
+function People({ data, run }: Props) {
+  const { members, groups, roster, manage, current, uid } = data
+  const [expanded, setExpanded] = useState('')
+  const led = groups.filter(
+    (g) => manage || roster.some((r) => r.teamId === g.id && r.userId === uid && r.role === 'lead'),
+  )
+  return (
+    <>
+      {manage && (
+        <Section title="Invite an existing account">
+          <Form label="Create invitation" action="invite" run={run}>
+            <Input required type="email" placeholder="Account email" name="email" className="max-w-xs" />
+            <select className={field} name="role" aria-label="Invitation role">
+              <option>member</option>
+              <option>guest</option>
+            </select>
+          </Form>
+          {data.pending.map((p) => (
+            <div key={p.id} className={line}>
+              {p.name} · Pending until {new Date(p.expires).toLocaleDateString()}
+              <Button variant="outline" size="sm" onClick={() => run('cancelInvite', { user: p.id })}>
+                Cancel invitation
+              </Button>
+            </div>
+          ))}
+          <p className="text-muted-foreground">
+            Send the seven-day token privately. The recipient can join in Personal workspace → Organizations.
+          </p>
+        </Section>
+      )}
+      <Section title="Members">
+        {members.map((m) => (
+          <div key={m.id} className={line}>
+            <span className="mr-auto">
+              {m.name} · {m.suspended ? 'Suspended' : m.role}
+            </span>
+            {current?.role === 'owner' && m.role !== 'guest' && (
+              <Form action="member" run={run} extra={{ user: m.id }} label="Set role">
+                <select aria-label={'Role for ' + m.name} className={field} name="role" defaultValue={m.role}>
+                  <option>member</option>
+                  <option>admin</option>
+                  <option>owner</option>
+                </select>
+              </Form>
+            )}
+            {manage && m.id !== uid && (current?.role === 'owner' || m.role !== 'owner') && (
+              <>
+                <Button variant="outline" onClick={() => run(m.suspended ? 'resume' : 'suspend', { user: m.id })}>
+                  {m.suspended ? 'Resume' : 'Suspend'}
+                </Button>
+                <Button variant="ghost" onClick={() => run('remove', { user: m.id })}>
+                  Review removal
+                </Button>
+              </>
+            )}
+          </div>
+        ))}
+      </Section>
+      <Section title="Teams">
+        {manage && (
+          <Form action="team" run={run} label="Create team">
+            <Input name="name" required placeholder="Team name" className="max-w-xs" />
+          </Form>
+        )}
+        {groups.map((g) => (
+          <div key={g.id}>
+            <button
+              type="button"
+              className="font-medium hover:underline"
+              aria-expanded={expanded === g.id}
+              onClick={() => setExpanded(expanded === g.id ? '' : g.id)}
+            >
+              {g.name}
+            </button>
+            <p className="my-2 text-muted-foreground">
+              {roster
+                .filter((r) => r.teamId === g.id && members.some((m) => m.id === r.userId))
+                .map((r) => members.find((m) => m.id === r.userId)?.name + ' (' + r.role + ')')
+                .join(', ') || 'No members on this page'}
+            </p>
+            {led.includes(g) && (expanded === g.id || groups.length < 10) && (
+              <Form run={run} action="teamMember" label="Update team" extra={{ team: g.id }}>
+                <select className={field} name="user" aria-label="Team member">
+                  {members
+                    .filter((m) => m.role !== 'guest')
+                    .map((m) => (
+                      <option value={m.id} key={m.id}>
+                        {m.name}
+                      </option>
+                    ))}
+                </select>
+                <select className={field} name="role" aria-label="Team role">
+                  <option>viewer</option>
+                  <option>editor</option>
+                  <option>lead</option>
+                  <option>remove</option>
+                </select>
+              </Form>
+            )}
+          </div>
+        ))}
+      </Section>
+    </>
+  )
+}
+
+function Inspector({ data, run, base }: Props & { base: string }) {
+  const l = data.detail!
+  const { current: w, manage, members, groups } = data
+  const can = (p: string) => l.perms.includes(p)
+  const name = (id: string | null) => members.find((m) => m.id === id)?.name ?? (id === data.uid ? 'You' : id)
+  const audience =
+    l.audience === 'public'
+      ? 'Anyone with the URL'
+      : l.audience === 'members'
+        ? 'Organization members and guests with access'
+        : 'Selected people and teams'
+  const current = l.history[0]?.config as Record<string, unknown>
+  const [person, setPerson] = useState(data.uid)
+  const teams = data.roster.filter((t) => t.userId === person).map((t) => t.teamId)
+  const member = members.find((m) => m.id === person)
+  return (
+    <div className="divide-y rounded-xl border bg-card px-4 sm:px-6" key={l.id}>
+      <Section title={'/' + l.code}>
+        <div className={line}>
+          {can('open') && (
+            <Button asChild variant="outline">
+              <a href={'/' + l.code} target="_blank" rel="noreferrer">
+                <ExternalLink />
+                Open
+              </a>
+            </Button>
+          )}
+          <Button
+            variant="outline"
+            onClick={() => navigator.clipboard.writeText(base + '/' + l.code).then(() => toast.success('Link copied'))}
+          >
+            <Copy />
+            Copy short link
+          </Button>
+          {w && can('log') && can('export') && (
+            <Button asChild variant="outline">
+              <a href={'/api/links/' + l.code + '/clicks?org=' + encodeURIComponent(w.id)} download>
+                Export visits
+              </a>
+            </Button>
+          )}
+          {can('view') && (
+            <Button asChild variant="ghost">
+              <a href={'/api/qr/' + l.code + (w ? '?org=' + encodeURIComponent(w.id) : '')} download={l.code + '.png'}>
+                Download QR
+              </a>
+            </Button>
+          )}
+        </div>
+        {w && (
+          <p className="text-muted-foreground">
+            {audience} · Your permissions include {l.perms.join(', ')}
+          </p>
+        )}
+        {l.stats && (
+          <p>
+            {l.clicks} total clicks · {l.stats.human} human clicks and {l.stats.unique} unique visitors in 30 days ·{' '}
+            {l.backupCount} retained backup visits
+          </p>
+        )}
+        {w && can('edit') && !l.protected ? (
+          <Form run={run} action="edit" label="Save changes">
+            <Input
+              type="url"
+              required
+              name="url"
+              defaultValue={l.url ?? ''}
+              aria-label="Destination"
+              className="min-w-52 flex-1"
+            />
+            <Input name="title" defaultValue={l.title ?? ''} placeholder="Title" className="max-w-48" />
+            <select name="status" aria-label="Status" className={field} defaultValue={l.status}>
+              <option>active</option>
+              <option>paused</option>
+            </select>
+          </Form>
+        ) : (
+          l.url && <p className="break-all text-muted-foreground">{l.url}</p>
+        )}
+      </Section>
+      {w && can('manage') && (
+        <>
+          <Section title="Sharing">
+            <Form action="audience" label="Update audience" run={run}>
+              <select aria-label="Who can open" className={field} name="audience" defaultValue={l.audience}>
+                <option value="private">Selected people and teams</option>
+                <option value="members">Organization members</option>
+                {(manage || can('publish') || l.audience === 'public') && (
+                  <option value="public">Anyone with the URL</option>
+                )}
+              </select>
+              {w.directory && (
+                <label>
+                  <input name="listed" type="checkbox" defaultChecked={l.listed} /> List in directory
+                </label>
+              )}
+            </Form>
+            <Form run={run} action="grant" label="Grant access">
+              <select className={field} name="recipient" aria-label="Recipient">
+                {members.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name} · {m.role}
+                  </option>
+                ))}
+                {groups.map((g) => (
+                  <option value={'team:' + g.id} key={g.id}>
+                    Team · {g.name}
+                  </option>
+                ))}
+              </select>
+              <select className={field} name="permission" aria-label="Permission">
+                {w.role === 'owner' &&
+                  data.roles.map((r) => (
+                    <option key={r.id} value={'role:' + r.id}>
+                      {r.name}
+                    </option>
+                  ))}
+                {[
+                  'open',
+                  'view',
+                  'edit',
+                  'manage',
+                  ...(w.role === 'owner' ? ['stats', 'log', 'export', 'publish', 'delete'] : []),
+                ].map((p) => (
+                  <option key={p}>{p}</option>
+                ))}
+              </select>
+              <label>
+                Until <input className={field} name="expires" type="datetime-local" />
+              </label>
+            </Form>
+            <p className="text-muted-foreground">
+              Opening reveals the destination. Editing includes viewing details. Managing also allows sharing. Guest
+              grants require an expiry.
+            </p>
+            {l.grants.map((g) => (
+              <div key={g.id} className={line}>
+                <span className="mr-auto">
+                  {name(g.userId) ?? groups.find((t) => t.id === g.teamId)?.name} · {g.permission}{' '}
+                  {g.expiresAt && 'until ' + date(g.expiresAt)}
+                </span>
+                <Button size="sm" variant="outline" onClick={() => run('revoke', { grant: g.id })}>
+                  Revoke
+                </Button>
+              </div>
+            ))}
+            <details>
+              <summary className="cursor-pointer font-medium">Why does someone have access?</summary>
+              <select
+                className={field + ' my-3'}
+                aria-label="Inspect member"
+                value={person}
+                onChange={(e) => setPerson(e.target.value)}
+              >
+                {members.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name}
+                  </option>
+                ))}
+              </select>
+              {member?.suspended ? (
+                'Membership suspended'
+              ) : (
+                <ul className="list-inside list-disc">
+                  {l.steward === person && <li>Steward · manage</li>}
+                  {l.team && teams.includes(l.team) && (
+                    <li>
+                      Responsible team · {data.roster.find((r) => r.teamId === l.team && r.userId === person)?.role}
+                    </li>
+                  )}
+                  {(l.audience === 'public' || (l.audience === 'members' && member?.role !== 'guest')) && (
+                    <li>{audience} · open</li>
+                  )}
+                  {l.grants
+                    .filter(
+                      (g) =>
+                        (g.userId === person || (g.teamId && teams.includes(g.teamId))) &&
+                        (!g.expiresAt || new Date(g.expiresAt) > new Date()),
+                    )
+                    .map((g) => (
+                      <li key={g.id}>
+                        {groups.find((t) => t.id === g.teamId)?.name ?? 'Direct grant'} · {g.permission}
+                        {g.expiresAt && ' until ' + date(g.expiresAt)}
+                      </li>
+                    ))}
+                </ul>
+              )}
+            </details>
+          </Section>
+        </>
+      )}
+      {w && manage && (
+        <Section title="Stewardship">
+          <p>
+            Assigned to {groups.find((t) => t.id === l.team)?.name ?? name(l.steward) ?? 'Organization'}. Reassigning
+            changes who manages the link.
+          </p>
+          {data.inventory
+            .filter((x) => x.requested)
+            .map((x) => (
+              <p key={x.id} className="font-medium">
+                Reassignment requested for /{x.code}
+              </p>
+            ))}
+          <Form action="assign" run={run} label="Assign">
+            <select className={field} name="user" aria-label="Steward">
+              {members
+                .filter((m) => m.role !== 'guest')
+                .map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name}
+                  </option>
+                ))}
+            </select>
+            <select className={field} name="team" aria-label="Responsible team">
+              <option value="">Use selected person</option>
+              {groups.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </select>
+          </Form>
+        </Section>
+      )}
+      {can('edit') && (
+        <Section title="Version history">
+          {l.history.map((v, i) => {
+            const config = v.config as Record<string, unknown>
+            return (
+              <details key={v.revision}>
+                <summary className="cursor-pointer">
+                  <History className="mr-2 inline size-4 text-primary" />
+                  Version {v.revision} {i === 0 ? '· Current' : ''} · {v.reason || 'Created'} ·{' '}
+                  {name(v.actor) || 'System'} · {date(v.createdAt)}
+                </summary>
+                <div className="mt-2 grid gap-2 rounded-md bg-muted p-3">
+                  {Object.entries(config)
+                    .filter(([k, val]) => i === 0 || JSON.stringify(val) !== JSON.stringify(current[k]))
+                    .map(([k, val]) => (
+                      <div className="break-all" key={k}>
+                        <strong>{k}</strong> {JSON.stringify(val)}
+                        {i > 0 && <span className="text-muted-foreground"> → {JSON.stringify(current[k])} now</span>}
+                      </div>
+                    ))}
+                  {i > 0 && can('edit') && !l.protected && (
+                    <Button
+                      className="w-fit"
+                      onClick={() => run('restore', { base: String(l.revision), revision: String(v.revision) })}
+                    >
+                      Restore version {v.revision}
+                    </Button>
+                  )}
+                </div>
+              </details>
+            )
+          })}
+        </Section>
+      )}
+      {can('manage') && (
+        <>
+          <Section title="Monitoring and failover">
+            {l.monitor && (
+              <>
+                <div className={line}>
+                  <Activity className="size-4 text-primary" />
+                  {l.monitor.lastResult ?? 'Waiting for first check'} ·{' '}
+                  {l.usingBackup ? 'Backup active' : 'Primary active'} · {l.monitor.failures} consecutive failures
+                  <Button variant="outline" onClick={() => run('check')}>
+                    Check now
+                  </Button>
+                  {l.backup && (
+                    <Button variant="outline" onClick={() => run('switch')}>
+                      Use {l.usingBackup ? 'primary' : 'backup'}
+                    </Button>
+                  )}
+                  {!l.usingBackup && (
+                    <Button variant="ghost" onClick={() => run('disable')}>
+                      Disable
+                    </Button>
+                  )}
+                </div>
+                <p>
+                  {new Date(l.monitor.nextCheck) < new Date() ? 'Check due since' : 'Next check due'}{' '}
+                  {date(l.monitor.nextCheck)}.{' '}
+                  {l.monitor.lastCheck && 'Last checked ' + date(l.monitor.lastCheck) + '.'}{' '}
+                  {l.monitor.webhook ? 'Signed webhook enabled.' : ''}
+                </p>
+              </>
+            )}
+            {!l.usingBackup && (
+              <details>
+                <summary className="cursor-pointer text-primary">
+                  {l.monitor ? 'Edit monitoring' : 'Enable destination checks'}
+                </summary>
+                <p className="my-3 text-muted-foreground">
+                  The scheduled worker visits public destinations. After three failures it switches to a healthy backup,
+                  if configured. Saving replaces any existing webhook and rotates its signing secret.
+                </p>
+                <Form run={run} action="monitor" label="Save monitoring">
+                  <Input
+                    type="url"
+                    name="backup"
+                    className="max-w-xs"
+                    defaultValue={l.monitor?.backups[0] ?? ''}
+                    placeholder="First backup URL (optional)"
+                  />
+                  <Input
+                    type="url"
+                    name="second"
+                    className="max-w-xs"
+                    defaultValue={l.monitor?.backups[1] ?? ''}
+                    placeholder="Second backup URL"
+                  />
+                  <Input
+                    type="url"
+                    name="third"
+                    className="max-w-xs"
+                    defaultValue={l.monitor?.backups[2] ?? ''}
+                    placeholder="Third backup URL"
+                  />
+                  <Input
+                    name="expected"
+                    defaultValue={l.monitor?.expected ?? ''}
+                    placeholder="Expected text (optional)"
+                    className="max-w-xs"
+                  />
+                  <Input type="url" name="webhook" placeholder="Notification webhook (HTTPS)" className="max-w-xs" />
+                  <label>
+                    <input name="archive" type="checkbox" defaultChecked={l.monitor?.archive ?? false} /> Permit
+                    preservation of this public page on the configured archive
+                  </label>
+                  <label>
+                    <input name="autoReturn" type="checkbox" defaultChecked={l.monitor?.autoReturn ?? true} /> Return
+                    after two successes
+                  </label>
+                </Form>
+              </details>
+            )}
+            {l.incidents.map((e) => (
+              <p key={e.id}>
+                {date(e.createdAt)} · {e.kind}{' '}
+                {e.deliveredAt ? '· Delivered' : e.nextAttempt ? '· Attempts ' + e.attempts : ''}
+              </p>
+            ))}
+          </Section>
+          <Section title="Where this link is used">
+            <Form action="placement" run={run} label="Register placement">
+              <Input required name="label" placeholder="Brochure, page or newsletter" className="max-w-xs" />
+              <Input required name="owner" placeholder="Responsible person" className="max-w-48" />
+              <Input name="quantity" placeholder="Quantity" type="number" min="1" className="max-w-28" />
+            </Form>
+            {l.places.map((p) => (
+              <div className={line} key={p.id}>
+                {p.label} · {p.owner} · {date(p.createdAt)} {p.quantity && '× ' + p.quantity}{' '}
+                {p.retiredAt ? (
+                  'Retired'
+                ) : (
+                  <Button variant="outline" size="sm" onClick={() => run('retire', { placement: p.id })}>
+                    Retire
+                  </Button>
+                )}
+              </div>
+            ))}
+          </Section>
+          {w && !l.protected && can('delete') && (
+            <Button variant="destructive" className="w-fit" onClick={() => run('delete')}>
+              Delete link
+            </Button>
+          )}
+          {!w && data.all.some((x) => x.role !== 'guest') && (
+            <Section title="Move to an organization">
+              <Form action="transfer" run={run} label="Review transfer">
+                <select className={field} name="org" aria-label="Organization">
+                  {data.all
+                    .filter((x) => x.role !== 'guest')
+                    .map((x) => (
+                      <option key={x.id} value={x.id}>
+                        {x.name}
+                      </option>
+                    ))}
+                </select>
+              </Form>
+            </Section>
+          )}
+        </>
+      )}
+    </div>
+  )
+}

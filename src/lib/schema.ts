@@ -12,6 +12,8 @@ import {
   uniqueIndex,
   date,
   primaryKey,
+  check,
+  foreignKey,
 } from 'drizzle-orm/pg-core'
 
 // ---------- better-auth core tables ----------
@@ -134,6 +136,71 @@ export const guestAccess = pgTable(
   (t) => [primaryKey({ columns: [t.guestId, t.ownerId] })],
 )
 
+// Better Auth owns identity. Membership and team permissions live in Linkify.
+export const organizations = pgTable('organizations', {
+  id: text('id').primaryKey(),
+  directory: boolean('directory').notNull().default(false),
+  analytics: boolean('analytics').notNull().default(true),
+  integrations: boolean('integrations').notNull().default(true),
+  name: text('name').notNull(),
+})
+
+export const memberships = pgTable(
+  'memberships',
+  {
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => organizations.id),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    role: text('role').notNull(),
+    suspendedAt: timestamp('suspended_at'),
+    expiresAt: timestamp('expires_at'),
+  },
+  (t) => [
+    primaryKey({ columns: [t.organizationId, t.userId] }),
+    index('memberships_user_idx').on(t.userId, t.organizationId),
+    check('membership_role', sql`${t.role} in ('owner', 'admin', 'member', 'guest')`),
+  ],
+)
+
+export const teams = pgTable(
+  'teams',
+  {
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => organizations.id),
+    id: text('id').notNull(),
+    name: text('name').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.organizationId, t.id] })],
+)
+
+export const teamMembers = pgTable(
+  'team_members',
+  {
+    organizationId: text('organization_id').notNull(),
+    teamId: text('team_id').notNull(),
+    userId: text('user_id').notNull(),
+    role: text('role').notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.organizationId, t.teamId, t.userId] }),
+    foreignKey({
+      name: 'team_members_team_fk',
+      columns: [t.organizationId, t.teamId],
+      foreignColumns: [teams.organizationId, teams.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'team_members_membership_fk',
+      columns: [t.organizationId, t.userId],
+      foreignColumns: [memberships.organizationId, memberships.userId],
+    }).onDelete('cascade'),
+    check('team_member_role', sql`${t.role} in ('lead', 'editor', 'viewer')`),
+  ],
+)
+
 export const links = pgTable(
   'links',
   {
@@ -153,13 +220,154 @@ export const links = pgTable(
     maxClicks: integer('max_clicks'),
     privacyEnabled: boolean('privacy_enabled').notNull().default(false),
     clickCount: integer('click_count').notNull().default(0),
-    userId: text('user_id')
-      .notNull()
-      .references(() => user.id, { onDelete: 'cascade' }),
+    userId: text('user_id').references(() => user.id, { onDelete: 'cascade' }),
+    organizationId: text('organization_id').references(() => organizations.id),
+    stewardId: text('steward_id').references(() => user.id, { onDelete: 'set null' }),
+    creatorId: text('creator_id').references(() => user.id, { onDelete: 'set null' }),
+    audience: text('audience').notNull().default('private'),
+    listed: boolean('listed').notNull().default(false),
+    rules: jsonb('rules').notNull().default([]),
+    managedKey: text('managed_key'),
+    revision: integer('revision').notNull().default(1),
+    changedBy: text('changed_by'),
+    changeReason: text('change_reason'),
+    backupUrl: text('backup_url'),
+    usingBackup: boolean('using_backup').notNull().default(false),
+    teamId: text('team_id'),
     createdAt: timestamp('created_at').notNull().defaultNow(),
     updatedAt: timestamp('updated_at').notNull().defaultNow(),
   },
-  (t) => [index('links_code_idx').on(t.code), index('links_user_idx').on(t.userId)],
+  (t) => [
+    uniqueIndex('link_workspace').on(t.organizationId, t.id),
+    check('link_audience', sql`${t.audience} in ('private','members','public')`),
+    uniqueIndex('managed_personal').on(t.userId, t.managedKey),
+    uniqueIndex('managed_org').on(t.organizationId, t.managedKey),
+    index('links_directory').on(t.organizationId, t.code),
+    index('links_code_idx').on(t.code),
+    index('links_user_idx').on(t.userId),
+    index('links_organization_idx').on(t.organizationId, t.teamId),
+    check('link_owner', sql`(${t.userId} is null) <> (${t.organizationId} is null)`),
+    check('link_team_owner', sql`${t.teamId} is null or ${t.organizationId} is not null`),
+    foreignKey({ columns: [t.organizationId, t.teamId], foreignColumns: [teams.organizationId, teams.id] }),
+  ],
+)
+
+export const invitations = pgTable('invitations', {
+  hash: text('hash').primaryKey(),
+  organizationId: text('organization_id')
+    .notNull()
+    .references(() => organizations.id),
+  userId: text('user_id')
+    .notNull()
+    .references(() => user.id, { onDelete: 'cascade' }),
+  invitedBy: text('invited_by')
+    .notNull()
+    .references(() => user.id, { onDelete: 'cascade' }),
+  role: text('role').notNull(),
+  expiresAt: timestamp('expires_at').notNull(),
+})
+
+export const linkGrants = pgTable(
+  'link_grants',
+  {
+    id: text('id').primaryKey(),
+    organizationId: text('organization_id').notNull(),
+    linkId: text('link_id').notNull(),
+    userId: text('user_id'),
+    teamId: text('team_id'),
+    permission: text('permission').notNull(),
+    expiresAt: timestamp('expires_at'),
+    reviewedAt: timestamp('reviewed_at'),
+    grantedBy: text('granted_by').notNull(),
+  },
+  (t) => [
+    check('grant_recipient', sql`(${t.userId} is null) <> (${t.teamId} is null)`),
+    foreignKey({
+      name: 'grant_link',
+      columns: [t.organizationId, t.linkId],
+      foreignColumns: [links.organizationId, links.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'grant_member',
+      columns: [t.organizationId, t.userId],
+      foreignColumns: [memberships.organizationId, memberships.userId],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'grant_team',
+      columns: [t.organizationId, t.teamId],
+      foreignColumns: [teams.organizationId, teams.id],
+    }).onDelete('cascade'),
+    index('grants_link').on(t.linkId, t.userId, t.teamId),
+  ],
+)
+
+export const revisions = pgTable(
+  'link_revisions',
+  {
+    linkId: text('link_id')
+      .notNull()
+      .references(() => links.id, { onDelete: 'cascade' }),
+    revision: integer('revision').notNull(),
+    actor: text('actor'),
+    reason: text('reason'),
+    config: jsonb('config').notNull(),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.linkId, t.revision] })],
+)
+
+export const placements = pgTable('placements', {
+  id: text('id').primaryKey(),
+  linkId: text('link_id')
+    .notNull()
+    .references(() => links.id, { onDelete: 'cascade' }),
+  label: text('label').notNull(),
+  owner: text('owner').notNull(),
+  quantity: integer('quantity'),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+  retiredAt: timestamp('retired_at'),
+})
+
+export const monitors = pgTable(
+  'monitors',
+  {
+    linkId: text('link_id')
+      .primaryKey()
+      .references(() => links.id, { onDelete: 'cascade' }),
+    backups: text('backups')
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    archive: boolean('archive').notNull().default(false),
+    baseline: text('baseline'),
+    destinationHost: text('destination_host'),
+    expected: text('expected'),
+    autoReturn: boolean('auto_return').notNull().default(true),
+    failures: integer('failures').notNull().default(0),
+    successes: integer('successes').notNull().default(0),
+    lastCheck: timestamp('last_check'),
+    nextCheck: timestamp('next_check').notNull().defaultNow(),
+    lastResult: text('last_result'),
+    webhook: text('webhook'),
+    secret: text('secret'),
+  },
+  (t) => [index('monitor_due').on(t.nextCheck)],
+)
+
+export const events = pgTable(
+  'link_events',
+  {
+    id: text('id').primaryKey(),
+    linkId: text('link_id')
+      .notNull()
+      .references(() => links.id, { onDelete: 'cascade' }),
+    kind: text('kind').notNull(),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+    attempts: integer('attempts').notNull().default(0),
+    nextAttempt: timestamp('next_attempt'),
+    deliveredAt: timestamp('delivered_at'),
+  },
+  (t) => [index('event_due').on(t.nextAttempt), index('event_link').on(t.linkId, t.createdAt)],
 )
 
 export const clicks = pgTable(
@@ -169,6 +377,7 @@ export const clicks = pgTable(
     linkId: text('link_id')
       .notNull()
       .references(() => links.id, { onDelete: 'cascade' }),
+    viaBackup: boolean('via_backup').notNull().default(false),
     timestamp: timestamp('timestamp').notNull().defaultNow(),
     ip: text('ip'),
     country: text('country'),
@@ -208,10 +417,7 @@ export const clickDaily = pgTable(
     value: text('value').notNull(),
     count: integer('count').notNull(),
   },
-  (t) => [
-    primaryKey({ columns: [t.linkId, t.day, t.dimension, t.value] }),
-    index('click_daily_day_idx').on(t.day),
-  ],
+  (t) => [primaryKey({ columns: [t.linkId, t.day, t.dimension, t.value] }), index('click_daily_day_idx').on(t.day)],
 )
 
 export const apiKeys = pgTable('api_keys', {
@@ -224,6 +430,7 @@ export const apiKeys = pgTable('api_keys', {
     .notNull()
     .default(sql`array['links:read', 'links:write', 'stats:read']::text[]`),
   expiresAt: timestamp('expires_at').notNull(),
+  organizationId: text('organization_id').references(() => organizations.id),
   userId: text('user_id')
     .notNull()
     .references(() => user.id, { onDelete: 'cascade' }),
@@ -252,6 +459,7 @@ export const oauthCodes = pgTable('oauth_codes', {
   clientId: text('client_id')
     .notNull()
     .references(() => oauthClients.id, { onDelete: 'cascade' }),
+  organizationId: text('organization_id').references(() => organizations.id),
   userId: text('user_id')
     .notNull()
     .references(() => user.id, { onDelete: 'cascade' }),
@@ -273,6 +481,7 @@ export const oauthGrants = pgTable(
     clientId: text('client_id')
       .notNull()
       .references(() => oauthClients.id, { onDelete: 'cascade' }),
+    organizationId: text('organization_id').references(() => organizations.id),
     userId: text('user_id')
       .notNull()
       .references(() => user.id, { onDelete: 'cascade' }),
@@ -308,6 +517,7 @@ export const auditLogs = pgTable(
   {
     id: text('id').primaryKey(),
     action: text('action').notNull(),
+    organizationId: text('organization_id').references(() => organizations.id),
     actorUserId: text('actor_user_id').references(() => user.id, { onDelete: 'set null' }),
     targetType: text('target_type'),
     targetId: text('target_id'),
@@ -324,3 +534,160 @@ export type Click = typeof clicks.$inferSelect
 export type ApiKey = typeof apiKeys.$inferSelect
 export type OAuthClient = typeof oauthClients.$inferSelect
 export type AuditLog = typeof auditLogs.$inferSelect
+
+export const changeSets = pgTable('change_sets', {
+  id: text('id').primaryKey(),
+  actor: text('actor')
+    .notNull()
+    .references(() => user.id, { onDelete: 'cascade' }),
+  organizationId: text('organization_id').references(() => organizations.id),
+  environment: text('environment').notNull(),
+  credential: text('credential'),
+  reviewer: text('reviewer'),
+  approvedAt: timestamp('approved_at'),
+  scheduledAt: timestamp('scheduled_at'),
+  cancelledAt: timestamp('cancelled_at'),
+  failure: text('failure'),
+  reason: text('reason'),
+  items: jsonb('items').notNull(),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+  appliedAt: timestamp('applied_at'),
+  revertedAt: timestamp('reverted_at'),
+})
+export const sources = pgTable(
+  'sources',
+  {
+    id: text('id').primaryKey(),
+    actor: text('actor')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    organizationId: text('organization_id').references(() => organizations.id),
+    root: text('root').notNull(),
+    checked: timestamp('checked'),
+    coverage: text('coverage'),
+  },
+  (t) => [index('source_actor').on(t.actor, t.organizationId)],
+)
+export const evidence = pgTable(
+  'evidence',
+  {
+    sourceId: text('source_id')
+      .notNull()
+      .references(() => sources.id, { onDelete: 'cascade' }),
+    linkId: text('link_id')
+      .notNull()
+      .references(() => links.id, { onDelete: 'cascade' }),
+    path: text('path').notNull(),
+    anchor: text('anchor').notNull().default(''),
+    seen: timestamp('seen').notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.sourceId, t.linkId, t.path, t.anchor] }), index('ref_link').on(t.linkId)],
+)
+export const operations = pgTable(
+  'operations',
+  {
+    id: text('id').primaryKey(),
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => organizations.id),
+    actor: text('actor')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    rows: jsonb('rows').notNull(),
+    cursor: integer('cursor').notNull().default(0),
+    state: text('state').notNull().default('draft'),
+    results: jsonb('results').notNull().default([]),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+  },
+  (t) => [index('jobs_due').on(t.state, t.createdAt)],
+)
+export const customRoles = pgTable(
+  'custom_roles',
+  {
+    id: text('id').primaryKey(),
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => organizations.id),
+    name: text('name').notNull(),
+    permissions: text('permissions').array().notNull(),
+  },
+  (t) => [uniqueIndex('custom_role_name').on(t.organizationId, t.name)],
+)
+export const accessRequests = pgTable(
+  'access_requests',
+  {
+    id: text('id').primaryKey(),
+    organizationId: text('organization_id').notNull(),
+    userId: text('user_id').notNull(),
+    linkId: text('link_id').notNull(),
+    reason: text('reason').notNull(),
+    state: text('state').notNull().default('pending'),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'request_member',
+      columns: [t.organizationId, t.userId],
+      foreignColumns: [memberships.organizationId, memberships.userId],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'request_link',
+      columns: [t.organizationId, t.linkId],
+      foreignColumns: [links.organizationId, links.id],
+    }).onDelete('cascade'),
+  ],
+)
+export const scimIdentities = pgTable(
+  'scim_identities',
+  {
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => organizations.id),
+    externalId: text('external_id').notNull(),
+    resourceId: text('resource_id').notNull(),
+    kind: text('kind').notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.organizationId, t.kind, t.externalId] }),
+    uniqueIndex('scim_resource').on(t.organizationId, t.kind, t.resourceId),
+  ],
+)
+export const automations = pgTable('automations', {
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  id: text('id').primaryKey(),
+  linkId: text('link_id')
+    .notNull()
+    .references(() => links.id, { onDelete: 'cascade' }),
+  actor: text('actor')
+    .notNull()
+    .references(() => user.id, { onDelete: 'cascade' }),
+  paused: boolean('paused').default(false).notNull(),
+  effect: text('effect').notNull().default('notify'),
+  destination: text('destination'),
+  condition: text('condition').notNull().default('any'),
+  trigger: text('trigger').notNull(),
+  threshold: integer('threshold').notNull(),
+  fired: timestamp('fired'),
+})
+
+export const controls = pgTable('controls', {
+  organizationId: text('organization_id')
+    .primaryKey()
+    .references(() => organizations.id, { onDelete: 'cascade' }),
+  policy: text('policy').notNull().default('standard'),
+  retention: integer('retention'),
+  windows: jsonb('windows').$type<Record<string, number>>().notNull().default({}),
+  domain: text('domain'),
+  challenge: text('challenge'),
+  verifiedAt: timestamp('verified_at'),
+})
+export const protections = pgTable('protections', {
+  linkId: text('link_id')
+    .primaryKey()
+    .references(() => links.id, { onDelete: 'cascade' }),
+})
+export const samlRequests = pgTable('saml_requests', {
+  id: text('id').primaryKey(),
+  value: text('value').notNull(),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+})

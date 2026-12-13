@@ -47,7 +47,7 @@ export function migrate() {
 export async function resetDb() {
   await query(`truncate table
     "user", session, account, verification, two_factor, passkey,
-    links, clicks, api_keys, rate_limits, auth_rate_limit, audit_logs,
+    organizations, links, clicks, api_keys, rate_limits, auth_rate_limit, audit_logs,
     oauth_clients, oauth_codes, oauth_grants
     restart identity cascade`)
 }
@@ -71,7 +71,7 @@ export interface App {
 }
 
 /** Start the built server on a free port and wait until it answers. */
-export async function startApp(): Promise<App> {
+export async function startApp(options: Record<string,string> = {}): Promise<App> {
   const port = await freePort()
   const baseUrl = `http://127.0.0.1:${port}`
   const secret = () => randomBytes(32).toString('base64')
@@ -91,6 +91,7 @@ export async function startApp(): Promise<App> {
       SETUP_SECRET: secret(),
       CRON_SECRET: cronSecret,
       TRUSTED_IP_HEADER: 'x-real-ip',
+      ...options,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   })

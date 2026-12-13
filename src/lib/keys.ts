@@ -1,3 +1,4 @@
+import { credentialAllowed } from './workspace-auth'
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
 import { db } from './db'
 import { apiKeys, user } from './schema'
@@ -48,6 +49,7 @@ export async function resolveApiKey(request: Request) {
   if (accountRestriction({ ...row, role: row.role })) return null
   // Guests can't create keys; refuse any that exist anyway.
   if (isGuest({ role: row.role })) return null
+  if (!await credentialAllowed(row.key.userId, row.key.organizationId)) return null
   const limit = await hitLimit(`api:${row.key.id}`, 600, 60 * 1000)
   if (!limit.allowed) return null
   db.update(apiKeys)

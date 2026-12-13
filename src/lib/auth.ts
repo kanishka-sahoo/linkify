@@ -1,3 +1,6 @@
+import { createRemoteJWKSet, jwtVerify } from 'jose'
+import { genericOAuth } from 'better-auth/plugins'
+import { sql } from 'drizzle-orm'
 import { betterAuth } from 'better-auth'
 import { drizzleAdapter } from 'better-auth/adapters/drizzle'
 import { twoFactor, username } from 'better-auth/plugins'
@@ -27,6 +30,58 @@ if (process.env.NODE_ENV === 'production' && (!authSecret || authSecret.length <
   throw new Error('BETTER_AUTH_SECRET must be at least 32 characters in production')
 }
 
+const {
+  OIDC_ISSUER: issuer,
+  OIDC_CLIENT_ID: clientId,
+  OIDC_CLIENT_SECRET: clientSecret,
+  OIDC_JWKS_URL: jwks,
+  SCIM_ORG_ID: org,
+} = process.env
+const oidc =
+  issuer && clientId && clientSecret && jwks && org
+    ? genericOAuth({
+        config: [
+          {
+            providerId: 'work',
+            requireIdTokenVerification: true,
+            clientId,
+            clientSecret,
+            pkce: true,
+            disableSignUp: true,
+            discoveryUrl: issuer.replace(/\/$/, '') + '/.well-known/openid-configuration',
+            scopes: ['openid', 'profile', 'email'],
+            async getUserInfo(tokens) {
+              if (!tokens.idToken) return null
+              const { payload } = await jwtVerify(tokens.idToken, createRemoteJWKSet(new URL(jwks)), {
+                issuer,
+                audience: clientId,
+                requiredClaims: ['sub', 'exp', 'iat'],
+              })
+              if (
+                !payload.sub ||
+                !payload.email_verified ||
+                payload.email_verified !== true ||
+                typeof payload.email !== 'string'
+              )
+                return null
+              const { rows } = await db.execute<{
+                uid: string
+                name: string
+                email: string
+              }>(sql`update "user" u set email_verified=true from scim_identities s join active_members m on m.user_id=s.resource_id and m.organization_id=s.organization_id join organizations o on o.id=m.organization_id
+ where u.id=m.user_id and s.organization_id=${org} and o.integrations and s.kind='Users' and s.external_id=${payload.sub} and u.email=${payload.email.toLowerCase()} and u.role='user' and m.role='member' returning u.id uid,u.name,u.email`)
+              if (!rows[0]) return null
+              return {
+                id: issuer + '#' + payload.sub + '#' + rows[0].uid,
+                name: rows[0].name,
+                email: rows[0].email,
+                emailVerified: true,
+              }
+            },
+          },
+        ],
+      })
+    : genericOAuth({ config: [] })
 export const auth = betterAuth({
   secret: authSecret,
   database: drizzleAdapter(db, {
@@ -101,14 +156,15 @@ export const auth = betterAuth({
         session?: { user?: { id?: string }; userId?: string } | null
         returned?: unknown
       }
-      const actorUserId =
-        context.newSession?.user?.id ?? context.session?.user?.id ?? context.session?.userId ?? null
+      const actorUserId = context.newSession?.user?.id ?? context.session?.user?.id ?? context.session?.userId ?? null
       const returned = context.returned
       const failed = returned instanceof Error || (returned instanceof Response && returned.status >= 400)
       const body = ctx.body as { email?: unknown; username?: unknown } | undefined
       const [targetType, login] =
-        typeof body?.email === 'string' ? ['email', body.email]
-          : typeof body?.username === 'string' ? ['username', body.username]
+        typeof body?.email === 'string'
+          ? ['email', body.email]
+          : typeof body?.username === 'string'
+            ? ['username', body.username]
             : [null, null]
       await auditEvent({
         action: `${baseAction}.${failed ? 'failed' : 'succeeded'}`,
@@ -120,19 +176,17 @@ export const auth = betterAuth({
     }),
   },
   trustedOrigins: (request) => {
-    const origins = [process.env.BETTER_AUTH_URL].filter(
-      (o): o is string => Boolean(o),
-    )
+    const origins = [process.env.BETTER_AUTH_URL].filter((o): o is string => Boolean(o))
     // In local development, trust whatever host the request arrived on —
     // covers localhost, LAN IPs, and Tailscale IPs / MagicDNS names.
     if (process.env.NODE_ENV !== 'production' && request) {
-      const host =
-        request.headers.get('x-forwarded-host') ?? request.headers.get('host')
+      const host = request.headers.get('x-forwarded-host') ?? request.headers.get('host')
       if (host) origins.push(`http://${host}`, `https://${host}`)
     }
     return origins
   },
   plugins: [
+    oidc,
     twoFactor(),
     // Usernames can't contain '@', so the login form tells them apart from emails.
     username(),
@@ -149,7 +203,7 @@ export const auth = betterAuth({
             .select({ deactivatedAt: user.deactivatedAt })
             .from(user)
             .where(eq(user.id, sessionData.userId))
-          if (row?.deactivatedAt) {
+          if (row?.deactivatedAt || sessionData.userId.startsWith('svc_')) {
             throw new APIError('FORBIDDEN', { message: 'This account has been deactivated' })
           }
         },
@@ -177,9 +231,7 @@ export const auth = betterAuth({
             }
           }
           // After that, accounts can only be created by a signed-in admin.
-          const session = ctx?.headers
-            ? await auth.api.getSession({ headers: ctx.headers }).catch(() => null)
-            : null
+          const session = ctx?.headers ? await auth.api.getSession({ headers: ctx.headers }).catch(() => null) : null
           if (
             !session ||
             session.user.role !== 'admin' ||

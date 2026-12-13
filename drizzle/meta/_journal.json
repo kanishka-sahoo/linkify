@@ -64,6 +64,62 @@
       "when": 1792756617557,
       "tag": "0008_oauth",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797134416630,
+      "tag": "0009_workspace_scope",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797134888974,
+      "tag": "0010_collaboration",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797135821388,
+      "tag": "0011_monitor_backups",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797138039392,
+      "tag": "0012_operations",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797139902482,
+      "tag": "0013_controlled_changes",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1797141057970,
+      "tag": "0014_workflow_events",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1797141466367,
+      "tag": "0015_reviewed_publication",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1797141657651,
+      "tag": "0016_retention_windows",
+      "breakpoints": true
     }
   ]
 }

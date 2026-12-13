@@ -25,10 +25,10 @@ export const Route = createFileRoute('/login')({
     return target ? { redirect: target } : {}
   },
   beforeLoad: async ({ search }) => {
-    const { needsSetup, user, shortBase } = await getBootstrap()
+    const { needsSetup, user, shortBase, saml, oidc } = await getBootstrap()
     if (needsSetup) throw redirect({ to: '/setup' })
     if (user) throw redirect({ href: search.redirect ?? '/dashboard' })
-    return { host: hostOf(shortBase) }
+    return { saml, oidc, host: hostOf(shortBase) }
   },
   component: LoginPage,
 })
@@ -36,7 +36,7 @@ export const Route = createFileRoute('/login')({
 function LoginPage() {
   const router = useRouter()
   const { redirect: target } = Route.useSearch()
-  const { host } = Route.useRouteContext()
+  const { host, saml, oidc } = Route.useRouteContext()
   const [error, setError] = useState('')
   const done = () => router.navigate({ href: target ?? '/dashboard' })
   const [login, setLogin] = useState('')
@@ -62,7 +62,12 @@ function LoginPage() {
       ? await authClient.signIn.email({ email: login.trim(), password }, { onSuccess })
       : await authClient.signIn.username({ username: login.trim(), password }, { onSuccess })
     setLoading(false)
-    if (error) setError(error.status === 401 ? 'Incorrect email, username, or password.' : error.message ?? 'Sign-in failed. Try again.')
+    if (error)
+      setError(
+        error.status === 401
+          ? 'Incorrect email, username, or password.'
+          : (error.message ?? 'Sign-in failed. Try again.'),
+      )
   }
 
   async function onTotpSubmit(e: React.FormEvent) {
@@ -94,10 +99,20 @@ function LoginPage() {
     <AuthShell aside={<SignInPanel host={host} />}>
       <AuthCard
         title={awaitingTotp ? 'Enter your code' : 'Sign in'}
-        description={awaitingTotp ? 'Open your authenticator app and enter the 6-digit code for Linkify.' : <>Manage your short links on {host ?? 'this domain'}.</>}
+        description={
+          awaitingTotp ? (
+            'Open your authenticator app and enter the 6-digit code for Linkify.'
+          ) : (
+            <>Manage your short links on {host ?? 'this domain'}.</>
+          )
+        }
         footer={!awaitingTotp && 'No account? Ask an administrator to add you.'}
       >
-        {error && <p role="alert" className="mb-5 rounded-lg bg-destructive/10 px-3 py-2.5 text-sm text-destructive">{error}</p>}
+        {error && (
+          <p role="alert" className="mb-5 rounded-lg bg-destructive/10 px-3 py-2.5 text-sm text-destructive">
+            {error}
+          </p>
+        )}
         {awaitingTotp ? (
           <form onSubmit={onTotpSubmit} className="grid gap-4">
             <div className="grid gap-2">
@@ -119,7 +134,15 @@ function LoginPage() {
             <Button type="submit" className="h-11" disabled={loading}>
               {loading ? 'Verifying…' : 'Verify'}
             </Button>
-            <Button type="button" variant="ghost" className="text-muted-foreground" onClick={() => { setAwaitingTotp(false); setError('') }}>
+            <Button
+              type="button"
+              variant="ghost"
+              className="text-muted-foreground"
+              onClick={() => {
+                setAwaitingTotp(false)
+                setError('')
+              }}
+            >
               <ArrowLeft /> Use a different account
             </Button>
           </form>
@@ -160,6 +183,30 @@ function LoginPage() {
               or
               <span className="h-px flex-1 bg-border" />
             </div>
+            {saml && (
+              <Button asChild variant="outline">
+                <a href="/api/saml">Sign in with SAML</a>
+              </Button>
+            )}
+            {oidc && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={async () => {
+                  try {
+                    const result = await authClient.signIn.social({
+                      provider: 'work',
+                      callbackURL: target ?? '/dashboard',
+                    })
+                    if (result.error) setError('Organization sign-in unavailable')
+                  } catch {
+                    setError('Organization sign-in unavailable')
+                  }
+                }}
+              >
+                Sign in with your organization
+              </Button>
+            )}
             <Button type="button" variant="outline" className="h-11" onClick={onPasskey} disabled={loading}>
               <KeyRound /> Sign in with a passkey
             </Button>

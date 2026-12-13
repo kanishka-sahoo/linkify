@@ -293,7 +293,7 @@ export const takeOverLinks = createServerFn({ method: 'POST' })
     await findUser(data.id)
     const moved = await db
       .update(links)
-      .set({ userId: me.id, updatedAt: new Date() })
+      .set({ userId: me.id, changedBy: me.id, changeReason: 'Handover', updatedAt: new Date() })
       .where(eq(links.userId, data.id))
       .returning({ id: links.id })
     await auditEvent({
@@ -324,7 +324,7 @@ export const deleteUser = createServerFn({ method: 'POST' })
     // delete cascades to sessions, accounts, API keys, passkeys and 2FA rows.
     const result = await db.execute<{ count: number }>(sql`
       with moved as (
-        update ${links} set user_id = ${me.id}, updated_at = now()
+        update ${links} set user_id = ${me.id}, changed_by = ${me.id}, change_reason = 'Handover', updated_at = now()
         where ${links.userId} = ${data.id}
         returning 1
       ), removed as (

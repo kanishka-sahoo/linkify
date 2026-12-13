@@ -179,10 +179,10 @@ describe('MCP server', { skip }, () => {
       const userId = await createUser()
       assert.deepEqual(await toolNames(mcpClient(app, await createApiKey(userId))), [
         'create_link', 'delete_link', 'get_analytics_overview', 'get_click_log', 'get_link', 'get_link_stats',
-        'list_links', 'update_link',
+        'investigate_links', 'list_links', 'propose_migration', 'propose_rollback', 'update_link',
       ])
       assert.deepEqual(await toolNames(mcpClient(app, await createApiKey(userId, { scopes: ['links:read'] }))), [
-        'get_link', 'list_links',
+        'get_link', 'investigate_links', 'list_links', 'propose_migration', 'propose_rollback',
       ])
       assert.deepEqual(await toolNames(mcpClient(app, await createApiKey(userId, { scopes: ['stats:read'] }))), [
         'get_analytics_overview', 'get_click_log', 'get_link_stats',

@@ -1,3 +1,4 @@
+import { credentialAllowed } from './workspace-auth'
 /** Database side of the MCP OAuth server: clients, codes, and grants. Server-only. */
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { and, count, eq, gt, ne, or } from 'drizzle-orm'
@@ -77,6 +78,7 @@ async function activeUser(userId: string) {
 }
 
 export async function createAuthorizationCode(input: {
+  organizationId?: string | null
   clientId: string
   userId: string
   redirectUri: string
@@ -132,11 +134,11 @@ export async function exchangeCode(client: OAuthClient, params: Record<string, s
   }
   const challenge = createHash('sha256').update(params.code_verifier).digest('base64url')
   if (challenge !== code.codeChallenge) throw new OAuthError('invalid_grant', 'PKCE verification failed')
-  if (!(await activeUser(code.userId))) throw new OAuthError('invalid_grant', 'This account can no longer authorize apps')
+  if (!(await activeUser(code.userId)) || !await credentialAllowed(code.userId, code.organizationId)) throw new OAuthError('invalid_grant', 'This account can no longer authorize apps')
 
   const { accessToken, refreshToken, columns } = freshTokens()
   const id = nanoid()
-  await db.insert(oauthGrants).values({ id, clientId: client.id, userId: code.userId, scopes: code.scopes, ...columns })
+  await db.insert(oauthGrants).values({ id, clientId: client.id, organizationId: code.organizationId, userId: code.userId, scopes: code.scopes, ...columns })
   // Reconnecting an app replaces its earlier connection instead of piling up grants.
   await db
     .delete(oauthGrants)
@@ -159,7 +161,7 @@ export async function refreshGrant(client: OAuthClient, params: Record<string, s
   if (params.scope && parseScope(params.scope).some((scope) => !grant.scopes.includes(scope))) {
     throw new OAuthError('invalid_scope', 'A refresh cannot add scopes the user did not approve')
   }
-  if (!(await activeUser(grant.userId))) throw new OAuthError('invalid_grant', 'This account can no longer use apps')
+  if (!(await activeUser(grant.userId)) || !await credentialAllowed(grant.userId, grant.organizationId)) throw new OAuthError('invalid_grant', 'This account can no longer use apps')
 
   const { accessToken, refreshToken, columns } = freshTokens()
   // Conditional on the old hash, so of two concurrent refreshes only one wins.
@@ -210,6 +212,7 @@ export async function resolveAccessToken(request: Request) {
   if (row.grant.accessExpiresAt <= new Date()) return reject(`expired at ${row.grant.accessExpiresAt.toISOString()}`)
   const restriction = accountRestriction(row.owner) ?? (isGuest(row.owner) ? 'guest account' : null)
   if (restriction) return reject(restriction)
+  if (!await credentialAllowed(row.grant.userId, row.grant.organizationId)) return reject('workspace')
   const limit = await hitLimit(`api:${row.grant.id}`, 600, 60 * 1000)
   if (!limit.allowed) return reject('rate limited')
   db.update(oauthGrants)
@@ -217,5 +220,5 @@ export async function resolveAccessToken(request: Request) {
     .where(eq(oauthGrants.id, row.grant.id))
     .execute()
     .catch(() => {})
-  return { id: row.grant.id, userId: row.grant.userId, role: row.owner.role, scopes: row.grant.scopes }
+  return { id: row.grant.id, organizationId: row.grant.organizationId, userId: row.grant.userId, role: row.owner.role, scopes: row.grant.scopes }
 }

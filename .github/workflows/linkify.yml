@@ -1,0 +1,67 @@
+name: Linkify manifest
+on:
+  pull_request:
+    paths: ['linkify.yaml', 'docs/**']
+  workflow_dispatch:
+    inputs:
+      action:
+        description: Deployment action
+        type: choice
+        options: [diff, preview, deploy, drift]
+        required: true
+      environment:
+        description: Manifest environment (use pr-N for previews)
+        default: production
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Validate manifest and documentation references
+        if: hashFiles('linkify.yaml') != ''
+        env:
+          LINKIFY_DOCS_ROOT: docs
+          LINKIFY_DOCS_ORIGIN: ${{ vars.LINKIFY_DOCS_ORIGIN }}
+        run: npm run linkify -- validate
+      - name: Simulate an authorized mobile visitor
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && hashFiles('linkify.yaml') != '' && vars.LINKIFY_URL != ''
+        env:
+          LINKIFY_URL: ${{ vars.LINKIFY_URL }}
+          LINKIFY_KEY: ${{ secrets.LINKIFY_READ_ONLY_KEY }}
+          LINKIFY_CONTEXT: '{"device":"mobile","language":"en"}'
+        run: npm run linkify -- diff
+  deploy:
+    needs: check
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    environment: linkify-deploy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts
+      - env:
+          LINKIFY_URL: ${{ vars.LINKIFY_URL }}
+          LINKIFY_KEY: ${{ secrets.LINKIFY_DEPLOY_KEY }}
+          LINKIFY_ENV: ${{ inputs.environment }}
+          ACTION: ${{ inputs.action }}
+        run: |
+          if [ "$ACTION" = deploy ]; then
+            node scripts/linkify.mjs plan > "$RUNNER_TEMP/plan.json"
+            cat "$RUNNER_TEMP/plan.json"
+            id=$(jq -r '.id // empty' "$RUNNER_TEMP/plan.json")
+            if [ -n "$id" ]; then node scripts/linkify.mjs apply "$id"; fi
+          else
+            node scripts/linkify.mjs "$ACTION"
+          fi

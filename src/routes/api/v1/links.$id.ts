@@ -2,8 +2,8 @@ import { createFileRoute } from '@tanstack/react-router'
 import { db } from '~/lib/db'
 import { links } from '~/lib/schema'
 import { resolveApiKey, hasApiScope } from '~/lib/keys'
-import { safeLink } from '~/lib/links'
-import { accessibleById, deleteLinkAs, updateLinkAs } from '~/lib/link-service'
+import { credentialLink } from '~/lib/link-domain'
+import { scopedLinkById, deleteLinkAs, updateLinkAs } from '~/lib/link-service'
 import { BodyTooLargeError, readJsonLimited } from '~/lib/http'
 import { json, linkErrorResponse } from '~/lib/api-response'
 
@@ -16,9 +16,9 @@ export const Route = createFileRoute('/api/v1/links/$id')({
         const key = await resolveApiKey(request)
         if (!key) return json({ error: 'Unauthorized' }, 401)
         if (!hasApiScope(key, 'links:read')) return json({ error: 'Forbidden' }, 403)
-        const [row] = await db.select().from(links).where(accessibleById(params.id, { id: key.userId, role: key.role }))
+        const [row] = await db.select().from(links).where(scopedLinkById(params.id, { id: key.userId, role: key.role, organizationId: key.organizationId }, 'view'))
         if (!row) return json({ error: 'Not found' }, 404)
-        return json(safeLink(row))
+        return json(credentialLink(row))
       },
       PATCH: async ({ request, params }) => {
         const key = await resolveApiKey(request)
@@ -35,7 +35,7 @@ export const Route = createFileRoute('/api/v1/links/$id')({
           return json({ error: 'Invalid JSON body' }, 400)
         }
         try {
-          const link = await updateLinkAs({ id: key.userId, role: key.role }, params.id, input, {
+          const link = await updateLinkAs({ id: key.userId, role: key.role, organizationId: key.organizationId }, params.id, input, {
             via: 'api', keyId: key.id, headers: request.headers,
           })
           return json(link)
@@ -48,7 +48,7 @@ export const Route = createFileRoute('/api/v1/links/$id')({
         if (!key) return json({ error: 'Unauthorized' }, 401)
         if (!hasApiScope(key, 'links:write')) return json({ error: 'Forbidden' }, 403)
         try {
-          return json(await deleteLinkAs({ id: key.userId, role: key.role }, params.id, {
+          return json(await deleteLinkAs({ id: key.userId, role: key.role, organizationId: key.organizationId }, params.id, {
             via: 'api', keyId: key.id, headers: request.headers,
           }))
         } catch (err) {

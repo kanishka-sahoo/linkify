@@ -1,3 +1,4 @@
+import { credentialWorkspaces } from './workspace-auth'
 import { createServerFn } from '@tanstack/react-start'
 import { getRequestHeaders, getRequestUrl } from '@tanstack/react-start/server'
 import { resourceFor } from './oauth'
@@ -32,7 +33,7 @@ export const getSettingsData = createServerFn({ method: 'GET' }).handler(async (
   // Guest credentials are shared: don't show one viewer the others' sessions and IPs.
   if (isGuest(current.user)) {
     return {
-      guest: true,
+      guest: true, workspaces: [],
       keys: [],
       apps: [],
       mcpUrl: '',
@@ -48,7 +49,7 @@ export const getSettingsData = createServerFn({ method: 'GET' }).handler(async (
   const [keys, apps, passkeys, sessions, securityEvents] = await Promise.all([
     db
       .select({
-        id: apiKeys.id,
+        id: apiKeys.id, organizationId: apiKeys.organizationId,
         name: apiKeys.name,
         keyPrefix: apiKeys.keyPrefix,
         createdAt: apiKeys.createdAt,
@@ -61,7 +62,7 @@ export const getSettingsData = createServerFn({ method: 'GET' }).handler(async (
       .orderBy(desc(apiKeys.createdAt)),
     db
       .select({
-        id: oauthGrants.id,
+        id: oauthGrants.id, organizationId: oauthGrants.organizationId,
         name: oauthClients.name,
         scopes: oauthGrants.scopes,
         createdAt: oauthGrants.createdAt,
@@ -112,7 +113,7 @@ export const getSettingsData = createServerFn({ method: 'GET' }).handler(async (
       .limit(20),
   ])
   return {
-    guest: false,
+    guest: false, workspaces: await credentialWorkspaces(current.user.id),
     keys,
     apps,
     mcpUrl: resourceFor(getRequestUrl().href),

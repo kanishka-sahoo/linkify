@@ -23,6 +23,14 @@ and see who clicks it, from where, and when. No third-party tracking, no per-sea
 
 ## Features
 
+### Workspaces and reliable links
+
+Keep using personal links or [set up an organization](docs/workspaces.md) with teams, scoped API keys, internal redirects and a searchable directory. Review and restore earlier destinations, register printed placements, export simple public redirects and opt into health checks and failover. The [operator guide](docs/workspaces.md) covers migrations and worker scheduling.
+
+[Operations](docs/operations.md) covers routing simulation, change sets, dependency discovery, bulk membership, identity sync, Links as Code and encrypted recovery drills.
+
+[Controlled changes and recovery](docs/controlled-changes.md) covers protected publishing, independent review, scheduled changes, historical comparisons, workflow templates, SAML, Terraform and offline redirects.
+
 ### Shorten in one step
 
 Paste a URL and press <kbd>Enter</kbd>. The short link is ready to copy or turn into a QR code right away. Open **Options** when you need a custom code, a campaign, a schedule, a click limit, a password or tags.
@@ -97,7 +105,7 @@ Every page works at phone width, and dark mode follows your system or a toggle.
 
 **MCP server.** AI assistants such as Claude, ChatGPT, Claude Code and Cursor can create, edit, pause and delete links and read analytics. Connect by signing in with OAuth, or with an API key.
 
-**Private by default.** Destination icons are bundled, QR codes are generated locally, and no URLs are sent to third parties.
+**Private by default.** Destination icons are bundled, QR codes are generated locally, and external destination checks and webhook delivery are opt-in.
 
 </td>
 </tr>
@@ -138,7 +146,7 @@ Keep `SETUP_SECRET`, `BETTER_AUTH_SECRET` and `CRON_SECRET` distinct.
 
 ### Database migrations
 
-Migrations live in `drizzle/` and are committed. To change the schema, edit `src/lib/schema.ts`, run `npm run db:generate` to emit a migration, apply it with `npm run db:migrate`, and commit both. `npm run db:push` is there for throwaway development databases; anything headed for production should go through a generated migration.
+Migrations live in `drizzle/` and are committed. To change the schema, edit `src/lib/schema.ts`, run `npm run db:generate` to emit a migration, apply it with `npm run db:migrate`, and commit both. Use migrations for development databases too. A schema push alone omits the membership view, access functions and revision triggers.
 
 ## Deploying to Vercel
 

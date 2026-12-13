@@ -1,13 +1,23 @@
+import { plan } from './changes.server'
+import { impact } from './discovery.server'
+import { sql } from 'drizzle-orm'
 /** Linkify's MCP tools: link management and analytics for the holder of an API key. */
+import type { LinkAction } from './link-access'
 import { and, desc, eq, or } from 'drizzle-orm'
 import { db } from './db'
-import { links, type Link } from './schema'
+import { changeSets, links, type Link } from './schema'
 import type { ApiScope } from './api-scopes'
 import { getClickStats } from './stats'
 import { parseClickLogCursor, parseClickLogFilter, queryClickLog } from './click-log'
-import { getLinkAvailability, normalizeTags, safeLink } from './link-domain'
+import { getLinkAvailability, normalizeTags, credentialLink } from './link-domain'
 import {
-  LinkError, createLinkAs, deleteLinkAs, overviewFor, ownedByClause, updateLinkAs, type Actor,
+  LinkError,
+  createLinkAs,
+  deleteLinkAs,
+  overviewFor,
+  scopedLinks,
+  updateLinkAs,
+  type Actor,
 } from './link-service'
 import { ToolError, type McpServer, type McpTool } from './mcp-protocol'
 
@@ -27,15 +37,15 @@ function shortUrl(code: string) {
 
 /** A link as tools return it: never the password hash, plus its short URL and current state. */
 function present(row: Link) {
-  return { ...safeLink(row), shortUrl: shortUrl(row.code), state: getLinkAvailability(row).state }
+  return { ...credentialLink(row), shortUrl: shortUrl(row.code), state: getLinkAvailability(row).state }
 }
 
 /** The link whose id or code is `ref`, if the actor may see it. An id match wins over a code match. */
-async function resolveLink(ctx: McpContext, ref: unknown) {
+async function resolveLink(ctx: McpContext, ref: unknown, action: LinkAction) {
   if (typeof ref !== 'string' || !ref || ref.length > 128) throw new ToolError('`link` must be a link id or short code')
-  const owned = ownedByClause(ctx.actor)
+  const owned = scopedLinks(ctx.actor, action)
   const match = or(eq(links.id, ref), eq(links.code, ref))
-  const rows = await db.select().from(links).where(owned ? and(match, owned) : match)
+  const rows = await db.select().from(links).where(and(match, owned))
   const row = rows.find((r) => r.id === ref) ?? rows[0]
   if (!row) throw new ToolError(`No link "${ref}" found`)
   return row
@@ -53,7 +63,8 @@ function intArg(args: Record<string, unknown>, name: string, fallback: number, m
 function optionalString(args: Record<string, unknown>, name: string, max: number) {
   const value = args[name]
   if (value === undefined || value === null || value === '') return undefined
-  if (typeof value !== 'string' || value.length > max) throw new ToolError(`\`${name}\` must be text up to ${max} characters`)
+  if (typeof value !== 'string' || value.length > max)
+    throw new ToolError(`\`${name}\` must be text up to ${max} characters`)
   return value
 }
 
@@ -63,7 +74,9 @@ async function linkCall<T>(fn: () => Promise<T>) {
     return await fn()
   } catch (err) {
     if (err instanceof LinkError) {
-      throw new ToolError(err.retryAfterSec === undefined ? err.message : `${err.message}; retry in ${err.retryAfterSec}s`)
+      throw new ToolError(
+        err.retryAfterSec === undefined ? err.message : `${err.message}; retry in ${err.retryAfterSec}s`,
+      )
     }
     throw err
   }
@@ -77,12 +90,17 @@ const linkRef = {
 }
 
 /** Nullable via anyOf rather than `type: [..., 'null']`, which single-type schema dialects (e.g. Gemini) reject. */
-const nullable = (schema: Record<string, unknown>, description: string) =>
-  ({ anyOf: [schema, { type: 'null' }], description })
+const nullable = (schema: Record<string, unknown>, description: string) => ({
+  anyOf: [schema, { type: 'null' }],
+  description,
+})
 
 const linkFields = {
   url: { type: 'string', description: 'Destination URL (http or https).' },
-  code: { type: 'string', description: 'Short code: letters, numbers, - and _, up to 64. Random when omitted on create.' },
+  code: {
+    type: 'string',
+    description: 'Short code: letters, numbers, - and _, up to 64. Random when omitted on create.',
+  },
   title: nullable({ type: 'string' }, 'Label shown in the dashboard, up to 200 characters.'),
   tags: { type: 'array', items: { type: 'string' }, description: 'Up to 10 tags; lowercased and deduplicated.' },
   status: { type: 'string', enum: ['active', 'paused'], description: 'Paused links stop redirecting.' },
@@ -108,11 +126,145 @@ function scoped(scope: ApiScope): Pick<Tool, 'allowed' | 'deniedMessage'> {
 
 const tools: Tool[] = [
   {
+    name: 'propose_rollback',
+    title: 'Preview or propose a migration rollback',
+    description:
+      'Restore the former destinations of your applied migration if its links have not changed. Save creates a new draft requiring normal approval.',
+    inputSchema: {
+      type: 'object',
+      properties: { id: { type: 'string' }, save: { type: 'boolean' } },
+      required: ['id'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, openWorldHint: false, destructiveHint: false },
+    ...scoped('links:read'),
+    async call(args, ctx) {
+      if (args.save === true && !ctx.scopes.includes('links:write'))
+        throw new ToolError('Saving a proposal requires links:write')
+      const [source] = await db
+        .select({ items: changeSets.items })
+        .from(changeSets)
+        .where(
+          and(
+            eq(changeSets.id, String(args.id)),
+            eq(changeSets.actor, ctx.actor.id),
+            eq(changeSets.reason, 'MCP domain migration'),
+            sql`organization_id is not distinct from ${ctx.actor.organizationId ?? null} and applied_at is not null and reverted_at is null`,
+          ),
+        )
+      if (!source) throw new ToolError('Applied migration unavailable')
+      const edits = (source.items as { id: string; revision: number; before: { url: string } }[]).map((i) => ({
+        id: i.id,
+        revision: i.revision + 1,
+        url: i.before.url,
+      }))
+      return plan(ctx.actor, {
+        edits,
+        simulate: args.save !== true,
+        credential: ctx.keyId,
+        reason: 'MCP rollback ' + args.id,
+      })
+    },
+  },
+  {
+    name: 'propose_migration',
+    title: 'Preview or propose a domain migration',
+    description:
+      'Compare destinations and evidence, with prior URLs as a rollback plan. Defaults to simulation. Explicit save creates a draft only, never publishes or approves.',
+    inputSchema: {
+      type: 'object',
+      properties: { from: { type: 'string' }, to: { type: 'string' }, save: { type: 'boolean' } },
+      required: ['from', 'to'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, openWorldHint: false, destructiveHint: false },
+    ...scoped('links:read'),
+    async call(args, ctx) {
+      if (args.save === true && !ctx.scopes.includes('links:write'))
+        throw new ToolError('Saving a proposal requires links:write')
+      if (![args.from, args.to].every((h) => typeof h === 'string' && /^[a-z0-9.-]+$/i.test(h)))
+        throw new ToolError('Provide two hostnames')
+      const rows = await db
+        .select()
+        .from(links)
+        .where(
+          and(
+            scopedLinks(ctx.actor, 'edit'),
+            sql`lower(substring(url from '^https?://([^/:?#]+)'))=lower(${args.from})`,
+          ),
+        )
+        .limit(101)
+      if (!rows.length) return { changes: [], coverage: 'No editable links matched' }
+      if (rows.length > 100) throw new ToolError('More than 100 matches. Split the migration into smaller manifests.')
+      const edits = rows.map((l) => {
+        const url = new URL(l.url)
+        url.hostname = String(args.to)
+        if (url.hostname !== String(args.to).toLowerCase()) throw new ToolError('Invalid destination hostname')
+        return { id: l.id, url: url.href, revision: l.revision }
+      })
+      return plan(ctx.actor, {
+        edits,
+        simulate: args.save !== true,
+        credential: ctx.keyId,
+        reason: 'MCP domain migration',
+      })
+    },
+  },
+  {
+    name: 'investigate_links',
+    title: 'Investigate link dependencies',
+    description:
+      'Read placements, unhealthy destinations, referenced links with no recorded clicks, or the impact of removing an organization member. Null traffic means unavailable. Source evidence is partial.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        mode: { type: 'string', enum: ['impact', 'broken', 'unused', 'offboarding'] },
+        link: linkRef,
+        member: { type: 'string' },
+      },
+      required: ['mode'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    ...scoped('links:read'),
+    async call(args, ctx) {
+      const { actor } = ctx
+      if (args.mode === 'impact')
+        return {
+          evidence: await impact(
+            actor,
+            [(await resolveLink(ctx, args.link, 'edit')).id],
+            ctx.scopes.includes('stats:read'),
+          ),
+        }
+      if (args.mode === 'offboarding') {
+        if (!actor.organizationId || typeof args.member !== 'string')
+          throw new ToolError('Provide an organization and member id')
+        const { rows } =
+          await db.execute(sql`select (select count(*) from links where organization_id=m.organization_id and steward_id=m.user_id) stewardship,
+ (select count(*) from link_grants where organization_id=m.organization_id and user_id=m.user_id) grants,
+ (select count(*) from team_members where organization_id=m.organization_id and user_id=m.user_id) teams
+ from memberships m where m.user_id=${args.member} and m.organization_id=${actor.organizationId} and exists(select from active_members where organization_id=m.organization_id and user_id=${actor.id} and role in ('owner','admin'))`)
+        if (!rows.length) throw new ToolError('Member unavailable')
+        return rows[0]
+      }
+      if (args.mode !== 'unused' && args.mode !== 'broken') throw new ToolError('Unknown mode')
+      const { rows } =
+        await db.execute(sql`with candidates as (select links.id,links.code,m.last_check,m.last_result,case when ${ctx.scopes.includes('stats:read')} and ${scopedLinks(actor, 'stats')} then links.click_count end traffic
+ from links left join monitors m on m.link_id=links.id where ${scopedLinks(actor, 'edit')})
+ select * from candidates c where ${args.mode === 'broken' ? sql`last_result<>'OK'` : sql`traffic=0 and (exists(select from placements where link_id=c.id and retired_at is null) or exists(select from evidence e join sources s on s.id=e.source_id where link_id=c.id and s.actor=${actor.id} and s.organization_id is not distinct from ${actor.organizationId ?? null}))`} order by traffic desc nulls last limit 100`)
+      return {
+        links: rows,
+        coverage: 'Up to 100 matches. Missing analytics and unchecked links cannot establish inactivity or health.',
+      }
+    },
+  },
+  {
     name: 'list_links',
     title: 'List links',
     description:
-      'List short links, newest first. Filter by free-text query (matches code, URL, title, tags), tag, or state. '
-      + 'Returns `total` matches and one page of links.',
+      'List short links, newest first. Filter by free-text query (matches code, URL, title, tags), tag, or state. ' +
+      'Returns `total` matches and one page of links.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -141,11 +293,16 @@ const tools: Tool[] = [
       }
       const limit = intArg(args, 'limit', 50, 1, 200)
       const offset = intArg(args, 'offset', 0, 0, 1_000_000)
-      const rows = await db.select().from(links).where(ownedByClause(ctx.actor)).orderBy(desc(links.createdAt))
-      const matches = rows.map(present).filter((link) =>
-        (!query || [link.code, link.url, link.title ?? '', ...link.tags].some((v) => v.toLowerCase().includes(query)))
-        && (!tag || link.tags.includes(tag))
-        && (!state || link.state === state))
+      const rows = await db.select().from(links).where(scopedLinks(ctx.actor, 'view')).orderBy(desc(links.createdAt))
+      const matches = rows
+        .map(present)
+        .filter(
+          (link) =>
+            (!query ||
+              [link.code, link.url, link.title ?? '', ...link.tags].some((v) => v.toLowerCase().includes(query))) &&
+            (!tag || link.tags.includes(tag)) &&
+            (!state || link.state === state),
+        )
       return { total: matches.length, offset, links: matches.slice(offset, offset + limit) }
     },
   },
@@ -162,7 +319,7 @@ const tools: Tool[] = [
     annotations: { readOnlyHint: true, openWorldHint: false },
     ...scoped('links:read'),
     async call(args, ctx) {
-      return present(await resolveLink(ctx, args.link))
+      return present(await resolveLink(ctx, args.link, 'view'))
     },
   },
   {
@@ -179,15 +336,19 @@ const tools: Tool[] = [
     ...scoped('links:write'),
     async call(args, ctx) {
       const link = await linkCall(() => createLinkAs(ctx.actor, args, writeContext(ctx)))
-      return { ...link, shortUrl: shortUrl(link.code), state: getLinkAvailability(link).state }
+      return {
+        ...link,
+        shortUrl: shortUrl(link.code),
+        state: 'state' in link ? link.state : getLinkAvailability(link).state,
+      }
     },
   },
   {
     name: 'update_link',
     title: 'Update link',
     description:
-      'Change some fields of a link; fields you omit are left alone. Use `status` to pause or resume, '
-      + '`code` to rename, null to clear an optional field, and `password: null` to remove password protection.',
+      'Change some fields of a link; fields you omit are left alone. Use `status` to pause or resume, ' +
+      '`code` to rename, null to clear an optional field, and `password: null` to remove password protection.',
     inputSchema: {
       type: 'object',
       properties: { link: linkRef, ...linkFields },
@@ -198,9 +359,13 @@ const tools: Tool[] = [
     ...scoped('links:write'),
     async call(args, ctx) {
       const { link: ref, ...fields } = args
-      const current = await resolveLink(ctx, ref)
+      const current = await resolveLink(ctx, ref, 'edit')
       const link = await linkCall(() => updateLinkAs(ctx.actor, current.id, fields, writeContext(ctx)))
-      return { ...link, shortUrl: shortUrl(link.code), state: getLinkAvailability(link).state }
+      return {
+        ...link,
+        shortUrl: shortUrl(link.code),
+        state: 'state' in link ? link.state : getLinkAvailability(link).state,
+      }
     },
   },
   {
@@ -216,7 +381,7 @@ const tools: Tool[] = [
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     ...scoped('links:write'),
     async call(args, ctx) {
-      const current = await resolveLink(ctx, args.link)
+      const current = await resolveLink(ctx, args.link, 'delete')
       await linkCall(() => deleteLinkAs(ctx.actor, current.id, writeContext(ctx)))
       return { deleted: true, id: current.id, code: current.code }
     },
@@ -225,9 +390,9 @@ const tools: Tool[] = [
     name: 'get_link_stats',
     title: 'Get link analytics',
     description:
-      'Analytics for one link over the last `days` UTC days: daily clicks and unique visitors, human vs bot clicks, '
-      + 'visit outcomes (redirected, fallback, blocked, password_failed), and top countries, referrers, browsers, '
-      + 'operating systems, and devices. A null name means unknown (for referrers: direct traffic).',
+      'Analytics for one link over the last `days` UTC days: daily clicks and unique visitors, human vs bot clicks, ' +
+      'visit outcomes (redirected, fallback, blocked, password_failed), and top countries, referrers, browsers, ' +
+      'operating systems, and devices. A null name means unknown (for referrers: direct traffic).',
     inputSchema: {
       type: 'object',
       properties: {
@@ -241,11 +406,16 @@ const tools: Tool[] = [
     ...scoped('stats:read'),
     async call(args, ctx) {
       const days = intArg(args, 'days', 30, 1, 365)
-      const link = await resolveLink(ctx, args.link)
+      const link = await resolveLink(ctx, args.link, 'stats')
       const stats = await getClickStats(link.id, days)
       const { country, referrer, browser, os, device } = stats.breakdowns
       return {
-        link: { id: link.id, code: link.code, url: link.url, shortUrl: shortUrl(link.code) },
+        link: {
+          id: link.id,
+          code: link.code,
+          ...(ctx.actor.organizationId ? {} : { url: link.url }),
+          shortUrl: shortUrl(link.code),
+        },
         days,
         totalClicksAllTime: link.clickCount,
         human: stats.human,
@@ -265,8 +435,8 @@ const tools: Tool[] = [
     name: 'get_click_log',
     title: 'Get click log',
     description:
-      'Individual visits to a link, newest first. Pass the returned `nextCursor` to get the next page; it is null '
-      + 'on the last page. Links in privacy mode never include IP, city, or user agent.',
+      'Individual visits to a link, newest first. Pass the returned `nextCursor` to get the next page; it is null ' +
+      'on the last page. Links in privacy mode never include IP, city, or user agent.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -288,7 +458,7 @@ const tools: Tool[] = [
     async call(args, ctx) {
       const limit = intArg(args, 'limit', 25, 1, 100)
       if (args.cursor !== undefined && !parseClickLogCursor(args.cursor)) throw new ToolError('Invalid `cursor`')
-      const link = await resolveLink(ctx, args.link)
+      const link = await resolveLink(ctx, args.link, 'log')
       const page = await queryClickLog(link.id, parseClickLogFilter(args), parseClickLogCursor(args.cursor), limit)
       return {
         link: { id: link.id, code: link.code },
@@ -313,8 +483,8 @@ const tools: Tool[] = [
     name: 'get_analytics_overview',
     title: 'Get analytics overview',
     description:
-      'Totals across all links you can access: link count, clicks, bot clicks, and unique human visitors over the '
-      + 'last 30 days, plus the 5 links with the most clicks of all time.',
+      'Totals across all links you can access: link count, clicks, bot clicks, and unique human visitors over the ' +
+      'last 30 days, plus the 5 links with the most clicks of all time.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     annotations: { readOnlyHint: true, openWorldHint: false },
     ...scoped('stats:read'),
@@ -329,8 +499,8 @@ export const linkifyMcpServer: McpServer<McpContext> = {
   name: 'linkify',
   version: '1.0.0',
   instructions:
-    'Linkify is a URL shortener. Use these tools to create, find, edit, pause, and delete short links and to read '
-    + 'their click analytics. Links are referred to by id or short code. Admin keys see every user\'s links; other '
-    + 'keys see only their own. Times are ISO 8601 and analytics days are UTC.',
+    'Linkify is a URL shortener. Use these tools to create, find, edit, pause, and delete short links and to read ' +
+    "their click analytics. Links are referred to by id or short code. Admin keys see every user's links; other " +
+    'keys see only their own. Times are ISO 8601 and analytics days are UTC.',
   tools,
 }
