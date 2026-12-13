@@ -51,6 +51,97 @@ describe('workspace collaboration', { skip }, () => {
     owner = await createUser({ twoFactorEnabled: true })
     org = (await request(owner, { org: '', action: 'createOrg', name: 'Operations' })).org
   })
+  test('starting small, enabling hierarchy, and changing reporting lines never grants link access', async () => {
+    const previous = org
+    await request(owner, { action: 'team', name: 'External' })
+    const foreign = (await request(owner, {})).groups[0].id
+    org = (await request(owner, { action: 'startTeam', name: 'Design' })).org
+    const first = await request(owner, {})
+    assert.equal(first.groups.length, 1)
+    const team = first.groups[0].id
+    assert.equal(first.current.multiple, false)
+    assert.equal(first.current.integrations, false)
+    assert.equal(first.current.analytics, false)
+    const member = await invite(),
+      guest = await invite('guest')
+    assert.equal((await request(member, {})).roster.find((r: { userId: string }) => r.userId === member).role, 'viewer')
+    assert.equal((await request(guest, {})).roster.length, 0)
+    await request(owner, { action: 'team', name: 'Product' }, 403)
+    await request(member, { action: 'teamTools', team, tools: 'on' }, 403)
+    await request(owner, { action: 'teamTools', team, tools: 'on' })
+    await request(member, { action: 'preferences', tools: 'on' })
+    assert.equal((await request(member, {})).preferences.tools, true)
+    assert.equal((await request(owner, {})).preferences, undefined)
+    const { id } = await request(owner, { action: 'create', team, code: 'design', url: 'https://example.org/design' })
+    assert.deepEqual((await request(member, {})).list[0].permissions, ['open'])
+    const set = { action: 'settings', features: 'on', multiple: 'on', hierarchy: 'on' }
+    await request(member, set, 403)
+    await request(owner, set)
+    await request(member, { action: 'rename', name: 'Unauthorized' }, 403)
+    await request(owner, { action: 'rename', name: 'Studio' })
+    await request(owner, { action: 'renameTeam', team, name: 'Brand' })
+    const renamed = await request(member, {})
+    assert.equal(renamed.current.name, 'Studio')
+    assert.equal(renamed.groups[0].name, 'Brand')
+    await request(owner, { action: 'team', name: 'Product' })
+    const product = (await request(owner, {})).groups.find((x: { name: string }) => x.name === 'Product').id
+    const move = { action: 'structure', kind: 'team', target: product, parent: team }
+    await request(member, move, 403)
+    await request(owner, move)
+    await request(owner, { ...move, target: team, parent: product }, 409)
+    await request(owner, { ...move, parent: foreign }, 400)
+    await request(owner, { ...move, kind: 'person', target: owner, parent: member })
+    await request(owner, { ...move, kind: 'person', target: member, parent: owner }, 409)
+    await request(owner, { ...move, kind: 'person', target: member, parent: guest }, 403)
+    assert.equal((await request(guest, { chart: 'on' })).chart.length, 0)
+    assert.equal((await request(member, { chart: 'on' })).chart.length, 2)
+    await request(member, { action: 'edit', id, url: 'https://example.org/no' }, 403)
+    await request(owner, { action: 'settings', features: 'on' }, 403)
+    await request(owner, { action: 'settings', features: 'on', multiple: 'on' })
+    assert.equal((await request(owner, { chart: 'on' })).chart.length, 0)
+    await request(owner, move, 403)
+    await request(owner, { action: 'remove', user: member })
+    assert.equal(
+      (await query('select manager_id from memberships where organization_id=$1 and user_id=$2', [org, owner]))[0]
+        .manager_id,
+      null,
+    )
+    assert.equal((await request(owner, { org: previous })).groups.length, 1)
+  })
+  test('instance controls are admin-only and disabling creation leaves invitations active', async () => {
+    const admin = await createUser({ role: 'admin', twoFactorEnabled: true })
+    const cookie = await sessionCookie(app, admin)
+    const restricted = await sessionCookie(app, owner)
+    const denied = await callServerFn(app, 'instanceSummary', {}, restricted, 'GET')
+    assert.doesNotMatch(denied.body, /Operations/)
+    const allowed = await callServerFn(app, 'instanceSummary', {}, cookie, 'GET')
+    assert.match(allowed.body, /Operations/)
+    try {
+      await callServerFn(app, 'setWorkspaceCreation', false, cookie)
+      assert.equal((await request(owner, {})).creation, false)
+      await request(owner, { action: 'startTeam', name: 'Closed' }, 403)
+      await request(owner, { action: 'createOrg', name: 'Closed' }, 403)
+      const member = await invite()
+      assert.equal((await request(member, {})).current.id, org)
+    } finally {
+      await query('delete from instance_options')
+    }
+  })
+  test('the administrator dashboard separates personal and instance views', async () => {
+    const admin = await createUser({ role: 'admin', twoFactorEnabled: true })
+    const adminCookie = await sessionCookie(app, admin)
+    const memberCookie = await sessionCookie(app, owner)
+    await query(
+      "insert into links(id,code,user_id,url) values('mine','myown',$1,'https://example.org/a'),('other','otherperson',$2,'https://example.org/b')",
+      [admin, owner],
+    )
+    const list = async (cookie: string, instance: boolean) =>
+      (await callServerFn(app, 'listLinks', { instance }, cookie, 'GET')).body
+    assert.match(await list(adminCookie, false), /myown/)
+    assert.doesNotMatch(await list(adminCookie, false), /otherperson/)
+    assert.match(await list(adminCookie, true), /otherperson/)
+    assert.doesNotMatch(await list(memberCookie, true), /myown/)
+  })
   test('directory, team editing, expiring guest access and offboarding', async () => {
     const editor = await invite(),
       guest = await invite('guest')

@@ -1,3 +1,4 @@
+import { Features, Chart } from '~/components/workspace-growth'
 import { Operations } from '~/components/operations'
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { useEffect, useState, type ReactNode, type FormEvent } from 'react'
@@ -71,6 +72,7 @@ function Workspaces() {
   const [data, setData] = useState<Data>()
   const [loc, setLoc] = useState<{ org: string; id: string; [key: string]: string }>()
   const [tab, setTab] = useState('Links')
+  const showChart = tab === 'Org chart'
   const [search, setSearch] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -98,13 +100,17 @@ function Workspaces() {
   }
   useEffect(() => {
     const params = new URLSearchParams(location.search)
-    setLoc({ org: params.get('org') ?? localStorage.getItem(key) ?? '', id: params.get('id') ?? '' })
+    if (params.get('setup') === '1') setTab('Start or join')
+    setLoc({ org: params.get('org') ?? '', id: params.get('id') ?? '' })
   }, [key])
   useEffect(() => {
     if (!loc || user.role === 'guest') return
     const controller = new AbortController()
     setError('')
-    fetch('/api/workspace?' + new URLSearchParams(loc), { signal: controller.signal, cache: 'no-store' })
+    fetch('/api/workspace?' + new URLSearchParams({ ...loc, chart: showChart ? 'on' : '' }), {
+      signal: controller.signal,
+      cache: 'no-store',
+    })
       .then(async (r) => {
         const body = await r.json()
         if (!r.ok) throw Error(body.error)
@@ -114,9 +120,8 @@ function Workspaces() {
         if (!controller.signal.aborted) setError(e.message)
       })
     return () => controller.abort()
-  }, [loc])
+  }, [loc, showChart])
   function go(org = '', id = '') {
-    localStorage.setItem(key, org)
     setTab('Links')
     setSecret('')
     setData(undefined)
@@ -141,7 +146,7 @@ function Workspaces() {
       </div>
     )
   if (!data || !loc) return <p role="status">Loading workspace…</p>
-  const { current: w, all, manage, detail: l } = data
+  const { current: w, manage, detail: l } = data
   const org = loc.org
   const run: Run = async (action, values = {}) => {
     if (busy) return
@@ -198,6 +203,10 @@ function Workspaces() {
       }
       if (action === 'delete' && !confirm('Permanently delete this link and its analytics?')) return
       const result = await send(action, values)
+      if (result.org) {
+        window.location.assign('/dashboard/workspaces?org=' + encodeURIComponent(result.org))
+        return
+      }
       if (action === 'export') {
         download('linkify-' + values.format + '.json', JSON.stringify(result, null, 2))
         download(
@@ -217,8 +226,7 @@ function Workspaces() {
         toast.success('Publication draft saved. An independent manager must approve it.')
         return
       }
-      if (result.org || result.id || action === 'delete' || action === 'assign' || action === 'member')
-        go(result.org ?? org, result.id ?? '')
+      if (result.id || action === 'delete' || action === 'assign' || action === 'member') go(org, result.id ?? '')
       else setLoc({ ...loc })
       if (result.token || result.secret) setSecret(result.token || result.secret)
       toast.success(action === 'check' ? 'Check complete' : 'Saved')
@@ -243,6 +251,29 @@ function Workspaces() {
     </div>
   )
   const guest = w?.role === 'guest'
+  const setup = tab === 'Start or join' && !w
+  const tools =
+    data.preferences?.tools ||
+    data.groups.some((t) => t.tools && data.roster.some((r) => r.teamId === t.id && r.userId === user.id))
+  const pinned = [
+    'Links',
+    ...(w && !guest ? ['People & teams'] : []),
+    ...(w?.hierarchy && !guest ? ['Org chart'] : []),
+    ...(w?.directory && !guest ? ['Directory'] : []),
+    ...(tools && !guest ? ['Operations'] : []),
+    ...(data.preferences?.collections ? ['Favorites', 'Recent'] : []),
+  ]
+  const more = [
+    ...(!tools && !guest ? ['Operations'] : []),
+    ...(!data.preferences?.collections ? ['Favorites', 'Recent'] : []),
+    ...(w?.multiple && data.roster.some((r) => r.userId === user.id) ? ['My teams'] : []),
+    ...(w ? ['Shared with me'] : []),
+    ...(manage ? ['Administration'] : []),
+  ]
+  if (!guest) pinned.push('Features')
+  if (more.includes(tab)) pinned.push(tab)
+  const label = (view: string) =>
+    view === 'People & teams' && !w?.multiple ? 'People' : view === 'Administration' ? 'Workspace admin' : view
   const filtered = data.list.filter(
     (x) =>
       (tab !== 'Favorites' || saved.includes(x.id)) &&
@@ -260,27 +291,17 @@ function Workspaces() {
     <fieldset disabled={busy} className="min-w-0 space-y-5 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className={line}>
-          <Building2 className="size-5 text-primary" />
-          <h1 className="text-xl font-semibold tracking-tight">{w?.name ?? 'Personal workspace'}</h1>
+          {w && <Building2 className="size-5 shrink-0 text-primary" />}
+          <h1 className="min-w-0 break-all text-xl font-semibold tracking-tight">
+            {setup ? 'Start or join a team' : (w?.name ?? 'Personal tools')}
+          </h1>
           {w && <span className="text-muted-foreground">{w.role}</span>}
         </div>
-        <div className={line}>
-          {!!all.length && (
-            <select aria-label="Switch workspace" value={org} className={field} onChange={(e) => go(e.target.value)}>
-              <option value="">Personal</option>
-              {all.map((x) => (
-                <option key={x.id} value={x.id}>
-                  {x.name}
-                </option>
-              ))}
-            </select>
-          )}
-          {w && (
-            <Button variant="outline" onClick={() => go()}>
-              Join or create
-            </Button>
-          )}
-        </div>
+        {!w && (
+          <Link className="text-primary" to="/dashboard">
+            Back to personal links
+          </Link>
+        )}
       </div>
       {secret && (
         <div className="rounded-lg border border-primary bg-background p-4" role="status">
@@ -329,108 +350,141 @@ function Workspaces() {
         </>
       ) : (
         <>
-          <div className="flex flex-wrap gap-x-4 border-b">
-            {[
-              'Links',
-              ...(!guest ? ['Operations'] : []),
-              'Favorites',
-              'Recent',
-              ...(data.roster.some((r) => r.userId === user.id) ? ['My teams'] : []),
-              ...(w?.directory && !guest ? ['Directory'] : []),
-              ...(w ? ['Shared with me'] : []),
-              ...(w && !guest ? ['People & teams'] : []),
-              ...(manage ? ['Administration'] : []),
-              ...(!w ? ['Organizations'] : []),
-            ].map((name) => (
-              <button
-                key={name}
-                onClick={() => setTab(name)}
-                className={
-                  'flex cursor-pointer items-center gap-2 whitespace-nowrap border-b-2 py-3 font-medium ' +
-                  (tab === name ? 'border-primary text-primary' : 'border-transparent text-muted-foreground')
-                }
+          {!setup && (
+            <nav aria-label="Workspace sections" className="flex items-center gap-x-4 border-b sm:flex-wrap">
+              {pinned.map((name, i) => (
+                <button
+                  key={name}
+                  aria-pressed={tab === name}
+                  onClick={() => setTab(name)}
+                  className={
+                    (i < 2 ? 'flex' : 'hidden sm:flex') +
+                    ' cursor-pointer items-center gap-1.5 whitespace-nowrap border-b-2 py-3 font-medium ' +
+                    (tab === name ? 'border-primary text-primary' : 'border-transparent text-muted-foreground')
+                  }
+                >
+                  {name === 'People & teams' && <Users className="size-4" />}
+                  {label(name)}
+                </button>
+              ))}
+              <select
+                className="ml-auto min-w-0 max-w-36 cursor-pointer truncate bg-transparent py-2 font-medium text-primary sm:hidden"
+                aria-label="Workspace view"
+                value={pinned.slice(0, 2).includes(tab) ? '' : tab}
+                onChange={(e) => setTab(e.target.value)}
               >
-                {name === 'People & teams' && <Users className="size-4" />}
-                {name}
-              </button>
-            ))}
-          </div>
+                <option value="" disabled>
+                  More
+                </option>
+                {[...new Set([...pinned.slice(2), ...more])].map((t) => (
+                  <option key={t} value={t}>
+                    {label(t)}
+                  </option>
+                ))}
+              </select>
+              <select
+                className="hidden w-16 cursor-pointer bg-transparent py-2 font-medium text-muted-foreground sm:block"
+                aria-label="More workspace views"
+                value=""
+                onChange={(e) => setTab(e.target.value)}
+              >
+                <option value="" disabled>
+                  More
+                </option>
+                {more.map((t) => (
+                  <option key={t} value={t}>
+                    {label(t)}
+                  </option>
+                ))}
+              </select>
+            </nav>
+          )}
           <div className="divide-y rounded-xl border bg-card px-4 sm:px-6">
             {w && !guest && ['People & teams', 'Administration'].includes(tab) && (
-              <form
-                className={line + ' py-3'}
-                onSubmit={(e) => {
-                  e.preventDefault()
-                  setLoc({
-                    ...loc,
-                    ...(Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>),
-                    memberAfter: '',
-                  })
-                }}
+              <details
+                className="py-3"
+                open={!!loc.person || !!loc.memberAfter || !!loc.role || !!loc.team || !!loc.state}
               >
-                <Input name="person" defaultValue={loc.person} placeholder="Name or exact email" className="max-w-56" />
-                <select className={field} name="role" aria-label="Filter by role">
-                  <option value="">All roles</option>
-                  {['owner', 'admin', 'member', 'guest'].map((r) => (
-                    <option key={r}>{r}</option>
-                  ))}
-                </select>
-                <select className={field} name="team" aria-label="Filter by team">
-                  <option value="">All teams</option>
-                  {data.groups.map((g) => (
-                    <option key={g.id} value={g.id}>
-                      {g.name}
-                    </option>
-                  ))}
-                </select>
-                <select className={field} name="state" aria-label="Filter by status">
-                  <option value="">Any status</option>
-                  <option>active</option>
-                  <option>suspended</option>
-                </select>
-                <Button>Find people</Button>
-                {pages('memberAfter', data.memberNext)}
-              </form>
+                <summary className="cursor-pointer font-medium text-primary">Find people and filter roles</summary>
+                <form
+                  className={line + ' py-3'}
+                  onSubmit={(e) => {
+                    e.preventDefault()
+                    setLoc({
+                      ...loc,
+                      ...(Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>),
+                      memberAfter: '',
+                    })
+                  }}
+                >
+                  <Input
+                    name="person"
+                    defaultValue={loc.person}
+                    placeholder="Name or exact email"
+                    className="max-w-56"
+                  />
+                  <select className={field} name="role" aria-label="Filter by role">
+                    <option value="">All roles</option>
+                    {['owner', 'admin', 'member', 'guest'].map((r) => (
+                      <option key={r}>{r}</option>
+                    ))}
+                  </select>
+                  {w.multiple && (
+                    <select className={field} name="team" aria-label="Filter by team">
+                      <option value="">All teams</option>
+                      {data.groups.map((g) => (
+                        <option key={g.id} value={g.id}>
+                          {g.name}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                  <select className={field} name="state" aria-label="Filter by status">
+                    <option value="">Any status</option>
+                    <option>active</option>
+                    <option>suspended</option>
+                  </select>
+                  <Button>Find people</Button>
+                  {pages('memberAfter', data.memberNext)}
+                </form>
+              </details>
             )}
             {tab === 'Administration' && pages('inventoryAfter', data.inventoryNext)}
             {tab === 'Operations' ? (
               <Operations data={data} initial={loc.initial} />
-            ) : tab === 'Organizations' ? (
+            ) : tab === 'Features' ? (
+              <Features data={data} run={run} />
+            ) : tab === 'Org chart' && w?.hierarchy ? (
+              <Chart data={data} run={run} />
+            ) : setup ? (
               <>
-                <Section title="Join an organization">
-                  <Form action="accept" run={run} label="Join">
-                    <Input name="token" placeholder="Invitation token" required className="max-w-sm" />
-                  </Form>
-                </Section>
                 {data.creation && (
-                  <Section title="Create an organization">
+                  <Section title="Start a shared workspace">
+                    <p className="max-w-xl text-muted-foreground">
+                      Start with one team. Your personal links stay where they are. Add more teams, a directory or an
+                      org chart later in Features.
+                    </p>
                     {user.twoFactorEnabled ? (
-                      <Form action="createOrg" run={run} label="Create">
-                        <Input name="name" required placeholder="Organization name" className="max-w-sm" />
+                      <Form action="startTeam" run={run} label="Start team">
+                        <Input name="name" required maxLength={120} placeholder="Team name" className="max-w-sm" />
                       </Form>
                     ) : (
                       <Link to="/dashboard/settings" className="text-primary">
-                        Enable two-factor authentication in Settings to create an organization.
+                        Enable two-factor authentication in Account settings to start a team.
                       </Link>
                     )}
                   </Section>
                 )}
+                <Section title="Join with an invitation">
+                  <Form action="accept" run={run} label="Join team">
+                    <Input name="token" placeholder="Invitation token" required className="max-w-sm" />
+                  </Form>
+                </Section>
               </>
             ) : tab === 'People & teams' ? (
               <People data={data} run={run} />
             ) : tab === 'Administration' ? (
               <>
-                {w?.role === 'owner' && (
-                  <Section title="Workspace features">
-                    <Form run={run} action="settings" label="Save settings">
-                      {(['directory', 'analytics', 'integrations'] as const).map((k) => (
-                        <label key={k} className="mr-3 capitalize">
-                          <input type="checkbox" name={k} defaultChecked={w[k]} /> {k}
-                        </label>
-                      ))}
-                    </Form>
-                  </Section>
-                )}
                 <Section title="Reassign stewardship">
                   <p className="text-muted-foreground">
                     Reassigning changes management access and is recorded in activity. The destination stays private.
@@ -498,7 +552,12 @@ function Workspaces() {
                       />
                       <Input name="code" placeholder="Custom code" className="max-w-40" />
                       {data.roster.some((r) => r.userId === user.id && r.role !== 'viewer') && (
-                        <select className={field} name="team" aria-label="Link steward">
+                        <select
+                          className={field}
+                          name="team"
+                          aria-label="Link steward"
+                          defaultValue={!w.multiple ? data.groups[0]?.id : undefined}
+                        >
                           <option value="">Managed by me</option>
                           {data.groups
                             .filter((g) =>
@@ -623,7 +682,8 @@ function People({ data, run }: Props) {
             </div>
           ))}
           <p className="text-muted-foreground">
-            Send the seven-day token privately. The recipient can join in Personal workspace → Organizations.
+            {!current?.multiple && 'Members join as viewers of the team. Guests need a separate link grant. '}Send the
+            seven-day token privately. The recipient can join in Switch workspace → Start or join a team.
           </p>
         </Section>
       )}
@@ -655,8 +715,8 @@ function People({ data, run }: Props) {
           </div>
         ))}
       </Section>
-      <Section title="Teams">
-        {manage && (
+      <Section title={current?.multiple ? 'Teams' : 'Team roles'}>
+        {manage && current?.multiple && (
           <Form action="team" run={run} label="Create team">
             <Input name="name" required placeholder="Team name" className="max-w-xs" />
           </Form>
@@ -677,6 +737,31 @@ function People({ data, run }: Props) {
                 .map((r) => members.find((m) => m.id === r.userId)?.name + ' (' + r.role + ')')
                 .join(', ') || 'No members on this page'}
             </p>
+            {manage && current?.multiple && (
+              <details className="my-2">
+                <summary className="cursor-pointer text-primary">Rename team</summary>
+                <Form action="renameTeam" run={run} extra={{ team: g.id }} label="Rename">
+                  <Input
+                    required
+                    maxLength={120}
+                    className="max-w-xs"
+                    name="name"
+                    aria-label={'Name for ' + g.name}
+                    defaultValue={g.name}
+                  />
+                </Form>
+              </details>
+            )}
+            {led.includes(g) && (
+              <details className="my-3">
+                <summary className="cursor-pointer text-primary">Team shortcuts</summary>
+                <Form action="teamTools" run={run} extra={{ team: g.id }} label="Save team shortcuts">
+                  <label className="py-2">
+                    <input type="checkbox" name="tools" defaultChecked={g.tools} /> Pin Operations for this team
+                  </label>
+                </Form>
+              </details>
+            )}
             {led.includes(g) && (expanded === g.id || groups.length < 10) && (
               <Form run={run} action="teamMember" label="Update team" extra={{ team: g.id }}>
                 <select className={field} name="user" aria-label="Team member">

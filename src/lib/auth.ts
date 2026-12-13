@@ -69,7 +69,7 @@ const oidc =
                 name: string
                 email: string
               }>(sql`update "user" u set email_verified=true from scim_identities s join active_members m on m.user_id=s.resource_id and m.organization_id=s.organization_id join organizations o on o.id=m.organization_id
- where u.id=m.user_id and s.organization_id=${org} and o.integrations and s.kind='Users' and s.external_id=${payload.sub} and u.email=${payload.email.toLowerCase()} and u.role='user' and m.role='member' returning u.id uid,u.name,u.email`)
+ where u.id=m.user_id and s.organization_id=${org} and o.integrations and o.identity and s.kind='Users' and s.external_id=${payload.sub} and u.email=${payload.email.toLowerCase()} and u.role='user' and m.role='member' returning u.id uid,u.name,u.email`)
               if (!rows[0]) return null
               return {
                 id: issuer + '#' + payload.sub + '#' + rows[0].uid,

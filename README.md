@@ -6,16 +6,16 @@
 
 **Short links on your own domain. Change where they go without reprinting a QR code.**
 
-Linkify is a self-hosted link manager. Shorten a URL, share it and see where clicks come from.<br>
+Linkify is a self-hosted link manager. Shorten a URL, publish a link-in-bio page and see where clicks come from.<br>
 When a team depends on a link, give it an owner, test new destinations and review changes before they go live.
 
 [![CI](https://github.com/kanishka-sahoo/linkify/actions/workflows/ci.yml/badge.svg)](https://github.com/kanishka-sahoo/linkify/actions/workflows/ci.yml)
 
-[Quick start](#quick-start) · [Features](#features) · [Workspaces](#workspaces) · [Upgrading](#upgrading-an-existing-installation) · [Deploy](#deploying-to-vercel) · [REST API](#rest-api) · [MCP server](#mcp-server)
+[Quick start](#quick-start) · [Features](#features) · [Link in bio](#link-in-bio) · [Workspaces](#workspaces) · [Upgrading](#upgrading-an-existing-installation) · [Deploy](#deploying-to-vercel) · [REST API](#rest-api) · [MCP server](#mcp-server)
 
 <br>
 
-<img src="docs/images/hero.webp" alt="The Linkify dashboard: a paste-to-shorten bar, 30-day click summary, and a table of links with trends, click counts and owners" width="100%">
+<img src="docs/images/hero.webp" alt="The Linkify dashboard: a paste-to-shorten bar, 30-day click summary, and a table of links with trends, click counts and tags" width="100%">
 
 </div>
 
@@ -29,11 +29,27 @@ Paste a URL and press <kbd>Enter</kbd>. The short link is ready to copy or turn 
 
 <img src="docs/images/create.webp" alt="A freshly shortened link with Copy link and QR code buttons above the links table" width="100%">
 
+### Link in bio
+
+Share one address such as `https://go.example.com/bio/kira` on Instagram, TikTok, YouTube or a business card. Visitors can open your published page without a Linkify account.
+
+<img src="docs/images/profiles.webp" alt="The same mobile profile in Iris, Lagoon and Midnight, with buttons for videos, a playlist, Instagram, a newsletter and bookings" width="100%">
+
+1. Open **Personal → Link in bio**. Choose a handle, display name, short bio and one of four themes. Add an HTTPS profile image or use your initials.
+2. Add up to 20 links and arrange them with the arrow buttons. **Add short link** lists your 100 newest personal links. You can also paste any HTTP or HTTPS address.
+3. Check the live preview, then choose **Save draft** or **Publish**. Copy the published URL into your social profiles. Later drafts stay private until you publish the changes.
+
+<img src="docs/images/bio.webp" alt="Linkify profile editor with theme choices, link ordering controls and a live preview" width="100%">
+
+Each non-guest account gets one page. **Unpublish** takes it offline and keeps your saved draft. Unpublish before changing your handle. Deleting the profile releases the handle and keeps your short links.
+
+Use Linkify short URLs for buttons that need click analytics, passwords or expiration rules. Direct external URLs go straight to their destination. Every button address is public, so keep private URLs and invitation tokens off the page.
+
 ### See where clicks come from
 
 Every link has its own analytics: clicks and unique visitors over 7, 30 or 90 days or a year, compared with the previous period. Countries, referrers, browsers, operating systems and devices are broken down underneath, and bots are counted separately so they don't inflate the numbers. A raw click log is one tab away.
 
-<img src="docs/images/analytics.webp" alt="Link analytics showing 1,799 clicks in the last 30 days, up 37%, with a daily chart and country and referrer breakdowns" width="100%">
+<img src="docs/images/analytics.webp" alt="Link analytics with a daily chart, click totals, countries and referrers" width="100%">
 
 ### Keyboard first
 
@@ -58,13 +74,13 @@ Any link can become a QR code in a few colours, downloadable as a PNG. Codes are
 
 Instance administrators create accounts, manage personal links and can take over links when someone leaves. A read-only guest account can view analytics for selected owners. Organization links have their own permissions, even for instance administrators.
 
-<img src="docs/images/users.webp" alt="The Users page with role filters, search, a two-factor warning naming one account, and a table of members, admins and a guest" width="100%">
+<img src="docs/images/users.webp" alt="Instance administration with user filters, search, a two-factor warning and account roles" width="100%">
 
 ### Security you can see
 
 Passwords, TOTP two-factor and passkeys. Sessions, connected apps and API keys are listed in one place with clear ways to revoke them. Keys about to expire and failed sign-ins are flagged in the navigation, and security events read in plain language. Administrators must turn on two-factor before they can manage anything.
 
-<img src="docs/images/settings.webp" alt="Settings with sections for account, security, sessions, connected apps, API keys and activity, flagging keys that expire soon" width="100%">
+<img src="docs/images/settings.webp" alt="Account settings with security controls, sessions, connected apps, API keys and activity" width="100%">
 
 ### On your phone, in light and dark
 
@@ -105,15 +121,18 @@ Every page works at phone width, and dark mode follows your system or a toggle.
 
 ## Workspaces
 
-For personal links, use **Links**. You can shorten URLs, create QR codes and view analytics without setting up an organization or running a background worker.
+Start in **Personal** to shorten URLs, create QR codes and view your own analytics. No organization or background worker is required. The workspace switcher also opens **Personal tools** for revision history, monitoring and workflows.
 
 ### Share an internal link
 
 Suppose everyone needs `/oncall`, but only Engineering should change where it goes.
 
-1. Enable two-factor authentication, then open **Workspaces → Personal → Organizations**. Create an organization and invite colleagues under **People & teams**.
-2. Create an Engineering team and assign a lead and editors. Give the team stewardship of `/oncall` and keep the audience set to organization members.
-3. Enable **Directory** in **Administration** and list the link so employees can find it. For a contractor, grant a named organization guest permission to open this link with an expiry date.
+1. Enable two-factor authentication in **Account settings**. Open **Personal → Start or join a team** and start Engineering. Linkify creates a shared workspace and its first team together. Your personal links stay separate.
+2. Invite colleagues under **People**. New members join the team as viewers. Assign editor or lead roles to the people who maintain `/oncall`.
+3. Create `/oncall` in Engineering with the members audience. To make it searchable, enable **Link directory** under **Features** and list the link.
+4. When another group needs its own editors, enable **Multiple teams**, then add that group under **People & teams**. You can rename the workspace under **Features**. Enable **Org chart** independently to show reporting lines without changing permissions.
+
+Workspace owners can also enable analytics, developer integrations and [enterprise sign-in](docs/operations.md). Instance administrators can manage accounts, review organizations and control new workspace creation from the account menu under **Instance administration**.
 
 Opening a link and editing it are separate permissions. Anyone who follows a redirect can see the final URL, so protect sensitive content at the destination too. The [workspace guide](docs/workspaces.md) explains grants, access reviews and offboarding.
 
@@ -137,7 +156,7 @@ Imagine `/guide` is printed in 5,000 manuals. Register the print run on the link
 
 ## Quick start
 
-Use Node.js 24 and PostgreSQL. [Neon](https://neon.tech) is one hosted option.
+Use Node.js 24 and PostgreSQL 15 or newer. [Neon](https://neon.tech) is one hosted option.
 
 ```bash
 git clone https://github.com/kanishka-sahoo/linkify.git
@@ -148,7 +167,7 @@ npm run db:migrate
 npm run dev
 ```
 
-Open `http://localhost:3000`. You'll be sent to `/setup`. Enter your `SETUP_SECRET` to create the owner account; registration then closes for good (enforced atomically in the database). The owner sets up two-factor in **Settings** before managing links or users. Accounts an administrator creates must replace their temporary password at first sign-in.
+Open `http://localhost:3000`. You'll be sent to `/setup`. Enter your `SETUP_SECRET` to create the owner account; registration then closes for good (enforced atomically in the database). The owner sets up two-factor in **Account settings** before managing links or users. Accounts an administrator creates must replace their temporary password at first sign-in.
 
 ### Configuration
 
@@ -174,7 +193,7 @@ Migrations live in `drizzle/` and are committed. To change the schema, edit `src
 
 ### Upgrading an existing installation
 
-Back up PostgreSQL and verify that you can restore it. Run `npm run db:migrate` before starting the new build. Existing links remain personal and receive a baseline revision. Existing API keys and OAuth grants remain personal too.
+Back up PostgreSQL 15 or newer and verify that you can restore it. Migration [0017](drizzle/0017_workspace_growth.sql) keeps existing organizations in multi-team mode and preserves their identity configuration. Migration [0018](drizzle/0018_bio_pages.sql) adds personal bio pages. Run `npm run db:migrate` before starting the new build. Existing links remain personal and receive a baseline revision. Existing API keys and OAuth grants remain personal too.
 
 **Retire old redirect servers before creating organization links.** Older versions do not enforce workspace access rules. If you use OIDC, register `/api/auth/callback/work` on your application origin before switching over. Follow the [deployment and rollback guide](docs/controlled-changes.md#deployment) for the full sequence.
 
@@ -195,7 +214,7 @@ The included Vercel schedule runs `/api/internal/monitor` once a day. Scheduled 
 
 ## REST API
 
-Authenticate with `Authorization: Bearer <key>`. Choose a workspace and scopes when creating an expiring key in **Settings → API keys**. Organization keys require integrations to be enabled and respect the current permissions of the key owner. JSON requests must use `Content-Type: application/json`.
+Authenticate with `Authorization: Bearer <key>`. Choose a workspace and scopes when creating an expiring key in **Account settings → API keys**. Organization keys require integrations to be enabled and respect the current permissions of the key owner. JSON requests must use `Content-Type: application/json`.
 
 | Method | Path | Description |
 | --- | --- | --- |
@@ -231,7 +250,7 @@ curl -X POST https://your-domain/api/v1/links \
 | `propose_migration` | `links:read` | Preview a hostname change across editable links |
 | `propose_rollback` | `links:read` | Preview restoring the previous destinations of an applied migration |
 
-Both proposal tools preview by default. Passing `save: true` also requires `links:write` and creates a draft for review in **Workspaces → Operations**. Neither tool publishes changes.
+Both proposal tools preview by default. Passing `save: true` also requires `links:write` and creates a draft for review in **More → Operations**. Neither tool publishes changes.
 
 Direct link writes are audit-logged as `mcp.link.created`, `updated` and `deleted`. Requests with a browser `Origin` from another site are rejected.
 
@@ -243,7 +262,7 @@ Hosts that support remote MCP servers with OAuth only need the URL, `https://you
 - **ChatGPT**: with developer mode on, create a custom connector with the URL and **OAuth** authentication.
 - **Claude Code**: `claude mcp add --transport http linkify https://your-domain/api/mcp`, then `/mcp` to sign in.
 
-The host opens a Linkify page where you sign in, select a workspace, choose which permissions to grant, and approve. Permission to change links starts unticked. Connected apps appear in **Settings → Connected apps**, where you can disconnect them. Guests, and accounts that still need to change their password or (for admins) turn on two-factor, can't connect apps.
+The host opens a Linkify page where you sign in, select a workspace, choose which permissions to grant, and approve. Permission to change links starts unticked. Connected apps appear in **Account settings → Connected apps**, where you can disconnect them. Guests, and accounts that still need to change their password or (for admins) turn on two-factor, can't connect apps.
 
 ### Connect with an API key
 

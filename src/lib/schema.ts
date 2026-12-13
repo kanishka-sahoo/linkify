@@ -137,8 +137,22 @@ export const guestAccess = pgTable(
 )
 
 // Better Auth owns identity. Membership and team permissions live in Linkify.
+export const instanceOptions = pgTable('instance_options', {
+  id: integer('id').primaryKey(),
+  creation: boolean('creation').notNull().default(true),
+})
+export const workspacePreferences = pgTable('workspace_preferences', {
+  userId: text('user_id')
+    .primaryKey()
+    .references(() => user.id, { onDelete: 'cascade' }),
+  tools: boolean('tools').notNull().default(false),
+  collections: boolean('collections').notNull().default(false),
+})
 export const organizations = pgTable('organizations', {
   id: text('id').primaryKey(),
+  multiple: boolean('multiple').notNull().default(true),
+  hierarchy: boolean('hierarchy').notNull().default(false),
+  identity: boolean('identity').notNull().default(true),
   directory: boolean('directory').notNull().default(false),
   analytics: boolean('analytics').notNull().default(true),
   integrations: boolean('integrations').notNull().default(true),
@@ -155,6 +169,7 @@ export const memberships = pgTable(
       .notNull()
       .references(() => user.id, { onDelete: 'cascade' }),
     role: text('role').notNull(),
+    managerId: text('manager_id'),
     suspendedAt: timestamp('suspended_at'),
     expiresAt: timestamp('expires_at'),
   },
@@ -173,6 +188,8 @@ export const teams = pgTable(
       .references(() => organizations.id),
     id: text('id').notNull(),
     name: text('name').notNull(),
+    parentId: text('parent_id'),
+    tools: boolean('tools').notNull().default(false),
   },
   (t) => [primaryKey({ columns: [t.organizationId, t.id] })],
 )
@@ -690,4 +707,13 @@ export const samlRequests = pgTable('saml_requests', {
   id: text('id').primaryKey(),
   value: text('value').notNull(),
   createdAt: timestamp('created_at').notNull().defaultNow(),
+})
+
+export const bioPages = pgTable('bio_pages', {
+  userId: text('user_id')
+    .primaryKey()
+    .references(() => user.id, { onDelete: 'cascade' }),
+  handle: text('handle').unique().notNull(),
+  draft: jsonb('draft').$type<import('./bio').Bio>().notNull(),
+  live: jsonb('live').$type<import('./bio').Bio>(),
 })
