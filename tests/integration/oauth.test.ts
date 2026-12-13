@@ -48,19 +48,19 @@ describe('OAuth for the MCP server', { skip }, () => {
   }
 
   /** Approve `clientId` as `userId` the way the consent page does; returns the redirect URL. */
-  async function approve(userId: string, clientId: string, challenge: string, scopes = ['links:read', 'links:write', 'stats:read']) {
+  async function approve(userId: string, clientId: string, challenge: string, scopes = ['links:read', 'links:write', 'stats:read'], organizationId?: string) {
     const cookie = await sessionCookie(app, userId)
     const res = await callServerFn(app, 'approveAuthorization', {
-      clientId, redirectUri: REDIRECT, codeChallenge: challenge, state: 'xyz', scopes,
+      clientId, redirectUri: REDIRECT, codeChallenge: challenge, state: 'xyz', scopes, organizationId,
     }, cookie)
     return res
   }
 
   /** Register, approve, and exchange the code: what Claude or ChatGPT does when a user connects. */
-  async function connect(userId: string, scopes?: string[]) {
+  async function connect(userId: string, scopes?: string[], organizationId?: string) {
     const { body: client } = await register()
     const { verifier, challenge } = pkce()
-    const res = await approve(userId, client.client_id, challenge, scopes)
+    const res = await approve(userId, client.client_id, challenge, scopes, organizationId)
     assert.equal(res.status, 200, res.body)
     const url = new URL(res.body.match(/https:\/\/claude\.ai[^"]+/)![0])
     assert.equal(url.searchParams.get('state'), 'xyz')
@@ -73,6 +73,21 @@ describe('OAuth for the MCP server', { skip }, () => {
     assert.equal(tokens.status, 200, JSON.stringify(tokens.body))
     return { client, code, verifier, tokens: tokens.body }
   }
+
+  test('organization consent binds the connected app and removal revokes access and refresh tokens', async () => {
+    const id = await createUser()
+    await query("insert into organizations(id,name) values('ops','Operations')")
+    await query("insert into memberships(organization_id,user_id,role) values('ops',$1,'member')", [id])
+    const { client, tokens } = await connect(id, undefined, 'ops')
+    const appClient = mcpClient(app, tokens.access_token)
+    const created = await appClient.call('create_link', { code: 'org-only', url: 'https://example.com' })
+    assert.equal(created.code, 'org-only')
+    assert.deepEqual(await query("select organization_id from links where code='org-only'"), [{organization_id:'ops'}])
+    await query("delete from memberships where organization_id='ops' and user_id=$1", [id])
+    assert.equal((await appClient.request('tools/list')).status, 401)
+    const refreshed = await token({ grant_type: 'refresh_token', refresh_token: tokens.refresh_token, client_id: client.client_id })
+    assert.equal(refreshed.status, 400)
+  })
 
   test('discovery: a 401 from the MCP endpoint leads to the authorization server', async () => {
     const res = await fetch(`${app.baseUrl}/api/mcp`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })
@@ -156,7 +171,7 @@ describe('OAuth for the MCP server', { skip }, () => {
     assert.equal(tokens.scope, 'links:read')
     const list = await mcpClient(app, tokens.access_token).request('tools/list')
     const names = list.body.result.tools.map((t: { name: string }) => t.name).sort()
-    assert.deepEqual(names, ['get_link', 'list_links'])
+    assert.deepEqual(names, ['get_link', 'investigate_links', 'list_links', 'propose_migration', 'propose_rollback'])
   })
 
   test('PKCE, client, and redirect URI must match the authorization', async () => {

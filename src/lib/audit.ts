@@ -3,6 +3,7 @@ import { db } from './db'
 import { auditLogs } from './schema'
 
 interface AuditInput {
+  organizationId?: string | null
   action: string
   actorUserId?: string | null
   targetType?: string | null
@@ -21,6 +22,7 @@ export async function auditEvent(input: AuditInput) {
     const ip = input.headers?.get(process.env.TRUSTED_IP_HEADER ?? 'x-real-ip') ?? null
     await db.insert(auditLogs).values({
       id: nanoid(),
+      organizationId: input.organizationId,
       action: clean(input.action, 100)!,
       actorUserId: input.actorUserId ?? null,
       targetType: clean(input.targetType ?? null, 50),

@@ -1,3 +1,4 @@
+import { credentialAllowed, credentialWorkspaces } from './workspace-auth'
 /** Server functions behind the OAuth consent page and the Connected apps settings card. */
 import { createServerFn } from '@tanstack/react-start'
 import { getRequestHeaders, getRequestUrl } from '@tanstack/react-start/server'
@@ -42,6 +43,7 @@ export type AuthorizationView =
   | { kind: 'blocked'; message: string }
   | {
     kind: 'consent'
+    workspaces: {id: string; name: string}[]
     clientName: string
     redirectHost: string
     account: string
@@ -96,6 +98,7 @@ export const getAuthorizationRequest = createServerFn({ method: 'GET' })
 
     return {
       kind: 'consent',
+      workspaces: await credentialWorkspaces(session.user.id),
       clientName: client.name,
       redirectHost: redirectTarget(redirectUri),
       account: session.user.displayUsername ?? session.user.email,
@@ -120,6 +123,7 @@ export const approveAuthorization = createServerFn({ method: 'POST' })
       throw new Error('Invalid authorization request')
     }
     return {
+      organizationId: str(value.organizationId) || null,
       clientId: value.clientId,
       redirectUri: value.redirectUri,
       codeChallenge: value.codeChallenge,
@@ -139,7 +143,9 @@ export const approveAuthorization = createServerFn({ method: 'POST' })
       throw new Error('Disconnect an app in Settings before connecting another')
     }
 
+    if (!await credentialAllowed(session.user.id, data.organizationId)) throw new Error('Workspace unavailable')
     const code = await createAuthorizationCode({
+      organizationId: data.organizationId,
       clientId: client.id,
       userId: session.user.id,
       redirectUri: data.redirectUri,

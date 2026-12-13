@@ -9,26 +9,25 @@ import { clicks, links } from './schema'
 import { hashPassword } from './keys'
 import { hitLimit } from './ratelimit'
 import { auditEvent } from './audit'
-import { parseLinkInput, safeLink } from './link-domain'
-import { accessibleById, ownedByClause } from './link-access'
+import { parseLinkInput, credentialLink } from './link-domain'
+import { canWritePersonalLinks, scopedLinkById, scopedLinks, type Actor } from './link-access'
 
-export { accessibleById, ownedByClause } from './link-access'
-
-export interface Actor {
-  id: string
-  role: string
-}
+export { scopedLinkById, scopedLinks, type Actor } from './link-access'
 
 /** How a write arrived, for the audit log: `api.link.created`, `mcp.link.created`, … */
 export interface WriteContext {
-  via: 'api' | 'mcp'
+  via: 'api' | 'mcp' | 'dashboard'
   keyId: string
   headers: Headers
 }
 
 /** A failure the caller should report to the client, with its HTTP status. */
 export class LinkError extends Error {
-  constructor(message: string, readonly status: number, readonly retryAfterSec?: number) {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly retryAfterSec?: number,
+  ) {
     super(message)
   }
 }
@@ -45,6 +44,23 @@ function parse<T>(fn: () => T) {
 }
 
 export async function createLinkAs(actor: Actor, input: unknown, ctx: WriteContext) {
+  if (!canWritePersonalLinks(actor)) throw new LinkError('Forbidden', 403)
+  const teamId =
+    actor.organizationId &&
+    input &&
+    typeof input === 'object' &&
+    'teamId' in input &&
+    typeof input.teamId === 'string' &&
+    input.teamId
+      ? input.teamId
+      : null
+  if (actor.organizationId != null) {
+    const { rows } = await db.execute(sql`select 1 from active_members where organization_id=${actor.organizationId}
+      and user_id=${actor.id} and role <> 'guest'
+      and (${teamId}::text is null or exists(select from team_members where team_id=${teamId}
+        and organization_id=${actor.organizationId} and user_id=${actor.id} and role in ('editor','lead')))`)
+    if (!rows.length) throw new LinkError('Forbidden', 403)
+  }
   const body = parse(() => parseLinkInput(input))
   const code = body.code ?? nanoid(7)
   const [existing] = await db.select({ id: links.id }).from(links).where(eq(links.code, code))
@@ -68,24 +84,44 @@ export async function createLinkAs(actor: Actor, input: unknown, ctx: WriteConte
       expiresAt: body.expiresAt ? new Date(body.expiresAt) : null,
       expiredRedirectUrl: body.expiredRedirectUrl ?? null,
       maxClicks: body.maxClicks ?? null,
-      privacyEnabled: body.privacyEnabled ?? false,
+      privacyEnabled: actor.organizationId ? true : (body.privacyEnabled ?? false),
       passwordHash: body.password ? hashPassword(body.password) : null,
-      userId: actor.id,
+      userId: actor.organizationId ? null : actor.id,
+      organizationId: actor.organizationId,
+      creatorId: actor.id,
+      teamId,
+      stewardId: actor.organizationId && !teamId ? actor.id : null,
+      audience: actor.organizationId ? 'members' : 'private',
+      changedBy: actor.id,
+      changeReason: ctx.via,
     })
     .returning()
   await auditEvent({
-    action: `${ctx.via}.link.created`, actorUserId: actor.id, targetType: 'link', targetId: row.id,
-    headers: ctx.headers, metadata: { keyId: ctx.keyId },
+    action: `${ctx.via}.link.created`,
+    actorUserId: actor.id,
+    targetType: 'link',
+    targetId: row.id,
+    organizationId: actor.organizationId,
+    headers: ctx.headers,
+    metadata: { keyId: ctx.keyId },
   })
-  return safeLink(row)
+  return credentialLink(row)
 }
 
 /** Partial update: only fields present in `input` change; `password: null` removes protection. */
 export async function updateLinkAs(actor: Actor, id: string, input: unknown, ctx: WriteContext) {
   const body = parse(() => parseLinkInput(input, true))
   const raw = input as Record<string, unknown>
-  const [current] = await db.select().from(links).where(accessibleById(id, actor))
+  const [current] = await db
+    .select()
+    .from(links)
+    .where(scopedLinkById(id, actor, 'edit'))
   if (!current) throw new LinkError('Not found', 404)
+  if (
+    actor.organizationId &&
+    (await db.execute(sql`select from links where id=${id} and protected_link(links)`)).rows.length
+  )
+    throw new LinkError('Protected link. Use a reviewed change set', 409)
   if (body.code) {
     const [conflict] = await db
       .select({ id: links.id })
@@ -93,13 +129,12 @@ export async function updateLinkAs(actor: Actor, id: string, input: unknown, ctx
       .where(and(eq(links.code, body.code), sql`${links.id} != ${id}`))
     if (conflict) throw new LinkError(`code "${body.code}" is already taken`, 409)
   }
+  if (actor.organizationId && ('privacyEnabled' in raw || 'password' in raw || 'code' in raw)) {
+    throw new LinkError('Use workspace controls for protected settings', 403)
+  }
   const has = (field: string) => Object.hasOwn(raw, field)
-  const startsAt = has('startsAt')
-    ? body.startsAt ? new Date(body.startsAt) : null
-    : current.startsAt
-  const expiresAt = has('expiresAt')
-    ? body.expiresAt ? new Date(body.expiresAt) : null
-    : current.expiresAt
+  const startsAt = has('startsAt') ? (body.startsAt ? new Date(body.startsAt) : null) : current.startsAt
+  const expiresAt = has('expiresAt') ? (body.expiresAt ? new Date(body.expiresAt) : null) : current.expiresAt
   if (startsAt && expiresAt && startsAt >= expiresAt) {
     throw new LinkError('Expiry must be after the scheduled start', 400)
   }
@@ -117,57 +152,79 @@ export async function updateLinkAs(actor: Actor, id: string, input: unknown, ctx
       ...(has('maxClicks') ? { maxClicks: body.maxClicks ?? null } : {}),
       ...(has('privacyEnabled') ? { privacyEnabled: body.privacyEnabled ?? false } : {}),
       ...(has('password') ? { passwordHash: body.password ? hashPassword(body.password) : null } : {}),
+      changedBy: actor.id,
+      changeReason: ctx.via,
       updatedAt: new Date(),
     })
-    .where(accessibleById(id, actor))
+    .where(scopedLinkById(id, actor, 'edit'))
     .returning()
   if (!row) throw new LinkError('Not found', 404)
   if (row.privacyEnabled && has('privacyEnabled')) {
-    await db.update(clicks)
-      .set({ ip: null, city: null, userAgent: null })
-      .where(eq(clicks.linkId, row.id))
+    await db.update(clicks).set({ ip: null, city: null, userAgent: null }).where(eq(clicks.linkId, row.id))
   }
   await auditEvent({
-    action: `${ctx.via}.link.updated`, actorUserId: actor.id, targetType: 'link', targetId: row.id,
-    headers: ctx.headers, metadata: { keyId: ctx.keyId },
+    action: `${ctx.via}.link.updated`,
+    actorUserId: actor.id,
+    targetType: 'link',
+    targetId: row.id,
+    organizationId: actor.organizationId,
+    headers: ctx.headers,
+    metadata: { keyId: ctx.keyId },
   })
-  return safeLink(row)
+  return credentialLink(row)
 }
 
 export async function deleteLinkAs(actor: Actor, id: string, ctx: WriteContext) {
+  if (
+    actor.organizationId &&
+    (
+      await db.execute(
+        sql`select from links where id=${id} and ${scopedLinkById(id, actor, 'delete')} and protected_link(links)`,
+      )
+    ).rows.length
+  )
+    throw new LinkError('Protected link. Remove protection before deletion', 409)
   const [row] = await db
     .delete(links)
-    .where(accessibleById(id, actor))
+    .where(
+      and(
+        scopedLinkById(id, actor, 'delete'),
+        actor.organizationId ? sql`'manage'=any(link_rights(links,${actor.id}))` : undefined,
+      ),
+    )
     .returning({ id: links.id })
   if (!row) throw new LinkError('Not found', 404)
   await auditEvent({
-    action: `${ctx.via}.link.deleted`, actorUserId: actor.id, targetType: 'link', targetId: row.id,
-    headers: ctx.headers, metadata: { keyId: ctx.keyId },
+    action: `${ctx.via}.link.deleted`,
+    actorUserId: actor.id,
+    targetType: 'link',
+    targetId: row.id,
+    organizationId: actor.organizationId,
+    headers: ctx.headers,
+    metadata: { keyId: ctx.keyId },
   })
   return { ok: true }
 }
 
 /** Link count, 30-day click totals, and top links across everything the actor can see. */
 export async function overviewFor(actor: Actor) {
-  const owned = ownedByClause(actor)
+  const owned = scopedLinks(actor, 'stats')
   const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000)
   const [linkCount] = await db
     .select({ count: sql<number>`count(*)::int` })
     .from(links)
     .where(owned)
-  // Click totals join links so non-admins only count their own links' clicks.
+  // Even instance admins only see personal totals through legacy credentials.
   const inRange = and(gte(clicks.timestamp, since), eq(clicks.outcome, 'redirected'))
-  const clickQuery = db
+  const [clickTotals] = await db
     .select({
       total: sql<number>`count(*)::int`,
       bots: sql<number>`count(*) filter (where ${clicks.isBot})::int`,
       unique: sql<number>`count(distinct ${clicks.visitorHash}) filter (where not ${clicks.isBot})::int`,
     })
     .from(clicks)
-    .$dynamic()
-  const [clickTotals] = owned
-    ? await clickQuery.innerJoin(links, eq(clicks.linkId, links.id)).where(and(inRange, owned))
-    : await clickQuery.where(inRange)
+    .innerJoin(links, eq(clicks.linkId, links.id))
+    .where(and(inRange, owned))
   const topLinks = await db
     .select({ code: links.code, title: links.title, clicks: links.clickCount })
     .from(links)

@@ -9,7 +9,7 @@ export function csvCell(value: string | number | boolean | null | undefined) {
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
 }
 
-function parseRows(text: string): string[][] {
+export function parseRows(text: string): string[][] {
   const rows: string[][] = []
   let row: string[] = []
   let field = ''

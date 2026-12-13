@@ -3,7 +3,8 @@ import { desc } from 'drizzle-orm'
 import { db } from '~/lib/db'
 import { links } from '~/lib/schema'
 import { resolveApiKey, hasApiScope } from '~/lib/keys'
-import { ownedByClause, safeLink } from '~/lib/links'
+import { scopedLinks } from '~/lib/link-access'
+import { credentialLink } from '~/lib/link-domain'
 import { createLinkAs } from '~/lib/link-service'
 import { BodyTooLargeError, readJsonLimited } from '~/lib/http'
 import { json, linkErrorResponse } from '~/lib/api-response'
@@ -20,10 +21,10 @@ export const Route = createFileRoute('/api/v1/links')({
         const rows = await db
           .select()
           .from(links)
-          .where(ownedByClause({ id: key.userId, role: key.role }))
+          .where(scopedLinks({ id: key.userId, role: key.role, organizationId: key.organizationId }, 'view'))
           .orderBy(desc(links.createdAt))
         return json({
-          links: rows.map(safeLink),
+          links: rows.map(credentialLink),
         })
       },
       POST: async ({ request }) => {
@@ -41,7 +42,7 @@ export const Route = createFileRoute('/api/v1/links')({
           return json({ error: 'Invalid JSON body' }, 400)
         }
         try {
-          const link = await createLinkAs({ id: key.userId, role: key.role }, input, {
+          const link = await createLinkAs({ id: key.userId, role: key.role, organizationId: key.organizationId }, input, {
             via: 'api', keyId: key.id, headers: request.headers,
           })
           return json(link, 201)

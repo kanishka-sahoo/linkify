@@ -1,6 +1,6 @@
 import { DashboardSkeleton } from '~/components/route-status'
 import { Link, Outlet, createFileRoute, redirect, useRouter, useRouterState } from '@tanstack/react-router'
-import { Eye, Link2, LogOut, Settings, Users } from 'lucide-react'
+import { Building2, Eye, Link2, LogOut, Settings, Users } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { getBootstrap } from '~/lib/session'
 import { authClient } from '~/lib/auth-client'
@@ -29,7 +29,7 @@ export const Route = createFileRoute('/dashboard')({
   pendingMs: 200,
 })
 
-type NavTarget = '/dashboard' | '/dashboard/users' | '/dashboard/settings'
+type NavTarget = '/dashboard/workspaces' | '/dashboard' | '/dashboard/users' | '/dashboard/settings'
 
 const ROLE_LABELS: Record<string, string> = { admin: 'Administrator', user: 'Member', guest: 'Guest, read-only' }
 
@@ -43,6 +43,7 @@ function DashboardLayout() {
 
   const nav: { to: NavTarget; label: string; icon?: LucideIcon; exact?: boolean }[] = onboarding ? [] : [
     { to: '/dashboard', label: 'Links', icon: Link2, exact: !inAnalytics },
+    ...(!isGuest ? [{ to: '/dashboard/workspaces' as const, label: 'Workspaces', icon: Building2 }] : []),
     ...(user.role === 'admin' ? [{ to: '/dashboard/users' as const, label: 'Users', icon: Users }] : []),
     ...(!isGuest ? [{ to: '/dashboard/settings' as const, label: 'Settings', icon: Settings }] : []),
   ]

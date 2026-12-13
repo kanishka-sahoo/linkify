@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { getLinkAvailability, parseLinkInput } from '../src/lib/link-domain.ts'
+import { evaluateRedirect, getLinkAvailability, parseLinkInput } from '../src/lib/link-domain.ts'
 
 const activeLink = {
   status: 'active',
@@ -38,4 +38,14 @@ test('link input validates lifecycle and privacy fields', () => {
     startsAt: '2026-08-30T12:00:00Z',
     expiresAt: '2026-08-29T12:00:00Z',
   }), /Expiry must be after/)
+})
+
+test('redirect evaluation checks audience before fallback and never reveals a protected URL', () => {
+  const link = { ...activeLink, url: 'https://private.example', passwordHash: 'hash' }
+  const paused = { ...link, status: 'paused', expiredRedirectUrl: 'https://fallback.example' }
+  const visitor = { allowed: true, passwordVerified: false }
+  assert.deepEqual(evaluateRedirect(paused, { allowed: false, passwordVerified: true }), { state: 'denied' })
+  assert.deepEqual(evaluateRedirect(paused, visitor), { state: 'paused', fallbackUrl: paused.expiredRedirectUrl })
+  assert.deepEqual(evaluateRedirect(link, visitor), { state: 'password' })
+  assert.deepEqual(evaluateRedirect(link, { ...visitor, passwordVerified: true }), { state: 'redirect', url: link.url })
 })

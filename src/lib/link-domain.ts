@@ -23,11 +23,26 @@ export interface LinkInput {
   password?: string | null
 }
 
-export type SafeLink = Omit<Link, 'passwordHash'> & { passwordProtected: boolean }
+export type SafeLink = Omit<
+  Link,
+  | 'passwordHash'
+  | 'organizationId'
+  | 'teamId'
+  | 'audience'
+  | 'listed'
+  | 'stewardId'
+  | 'creatorId'
+  | 'revision'
+  | 'changedBy'
+  | 'changeReason'
+  | 'backupUrl'
+  | 'usingBackup'
+  | 'rules'
+  | 'managedKey'
+> & { passwordProtected: boolean }
 
 export type LinkAvailability =
-  | { state: 'active' }
-  | { state: 'paused' | 'scheduled' | 'expired' | 'limit-reached'; fallbackUrl: string | null }
+  { state: 'active' } | { state: 'paused' | 'scheduled' | 'expired' | 'limit-reached'; fallbackUrl: string | null }
 
 function asObject(input: unknown): Record<string, unknown> {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Invalid input')
@@ -157,8 +172,32 @@ export function parseLinkInput(input: unknown, partial = false): LinkInput {
 }
 
 export function safeLink(row: Link): SafeLink {
-  const { passwordHash, ...rest } = row
+  const {
+    passwordHash,
+    organizationId,
+    teamId,
+    audience,
+    listed,
+    stewardId,
+    creatorId,
+    revision,
+    changedBy,
+    changeReason,
+    backupUrl,
+    usingBackup, rules, managedKey,
+    ...rest
+  } = row
   return { ...rest, passwordProtected: Boolean(passwordHash) }
+}
+
+/** Organization credentials fetch counts separately with both stats scope and permission. */
+export function credentialLink(
+  row: Link,
+): SafeLink | (Omit<SafeLink, 'clickCount'> & { state: LinkAvailability['state'] }) {
+  const result = safeLink(row)
+  if (!row.organizationId) return result
+  const { clickCount, ...metadata } = result
+  return { ...metadata, state: getLinkAvailability(row).state }
 }
 
 export function getLinkAvailability(
@@ -175,4 +214,18 @@ export function getLinkAvailability(
   if (link.status === 'paused') return { state: 'paused', fallbackUrl }
   if (startsAt && startsAt > now) return { state: 'scheduled', fallbackUrl }
   return { state: 'active' }
+}
+
+// Pure decision shared by GET, password submissions and future previews.
+// Never return a destination for an unauthorized visitor, even on expiry.
+export function evaluateRedirect(
+  link: Parameters<typeof getLinkAvailability>[0] & Pick<Link, 'url' | 'passwordHash'>,
+  access: { allowed: boolean; passwordVerified: boolean },
+  now = new Date(),
+) {
+  if (!access.allowed) return { state: 'denied' } as const
+  const availability = getLinkAvailability(link, now)
+  if (availability.state !== 'active') return availability
+  if (link.passwordHash && !access.passwordVerified) return { state: 'password' } as const
+  return { state: 'redirect', url: link.url } as const
 }

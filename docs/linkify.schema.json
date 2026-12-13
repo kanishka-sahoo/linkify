@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Linkify v1",
+  "type": "object",
+  "required": ["version", "links"],
+  "additionalProperties": false,
+  "properties": {
+    "version": { "const": 1 },
+    "links": {
+      "type": "object",
+      "minProperties": 1,
+      "maxProperties": 100,
+      "propertyNames": { "$ref": "#/$defs/code" },
+      "additionalProperties": { "$ref": "#/$defs/link" }
+    }
+  },
+  "$defs": {
+    "code": { "type": "string", "pattern": "^[a-zA-Z0-9_-]{1,64}$" },
+    "url": { "type": "string", "maxLength": 2048 },
+    "rule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["url"],
+      "properties": {
+        "url": { "$ref": "#/$defs/url" },
+        "region": { "type": "string" },
+        "device": { "type": "string" },
+        "language": { "type": "string" },
+        "returning": { "type": "string" },
+        "before": { "type": "string", "format": "date-time" },
+        "after": { "type": "string", "format": "date-time" }
+      }
+    },
+    "link": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "url": { "$ref": "#/$defs/url" },
+        "code": { "$ref": "#/$defs/code" },
+        "title": { "type": ["string", "null"], "maxLength": 200 },
+        "expiresAt": { "type": ["string", "null"], "format": "date-time" },
+        "retire": { "type": "boolean" },
+        "rules": { "type": "array", "maxItems": 30, "items": { "$ref": "#/$defs/rule" } },
+        "environments": { "type": "object", "additionalProperties": { "$ref": "#/$defs/link" } }
+      }
+    }
+  }
+}

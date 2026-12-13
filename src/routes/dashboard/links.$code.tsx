@@ -264,7 +264,7 @@ function AnalyticsPage() {
             {series.every((p) => p.count === 0 && (!compare || !p.previous)) ? (
               <Empty text="No clicks yet. Share the link or choose a longer range." />
             ) : (
-              <TrafficChart key={days} series={series} compare={compare} />
+              <TrafficChart changedDays={data.changedDays} key={days} series={series} compare={compare} />
             )}
             <div className="mt-5 grid gap-2 border-t pt-4 text-sm">
               <div className="flex flex-wrap justify-between gap-2">

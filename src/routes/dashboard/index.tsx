@@ -3,7 +3,7 @@ import { LinkCommands } from '~/components/link-commands'
 import { FloatingNewLink, QuickLink } from '~/components/quick-link'
 import { CopyLink, InlineTitle, ShareLink, SiteIcon, Sparkline, copyLink, useShortBase } from '~/components/link-tools'
 import { Dialog, DialogClose, DialogTrigger, DialogContent, DialogDescription, DialogTitle } from '~/components/ui/dialog'
-import { ChevronRight, Pause, Play, Tags } from 'lucide-react'
+import { History, ChevronRight, Pause, Play, Tags } from 'lucide-react'
 import { Link, createFileRoute, useRouter, useRouteContext } from '@tanstack/react-router'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
@@ -408,14 +408,14 @@ function LinksPage() {
         </div>
         <div className="flex w-full flex-wrap gap-x-3 gap-y-1 text-[13px] sm:gap-x-4 sm:text-sm md:w-auto">
           <span>
-            <b className="text-base font-semibold tabular-nums text-foreground">{overview.clicks30d.toLocaleString('en-US')}</b> clicks
+            <b className="text-base font-semibold tabular-nums text-foreground">{overview.clicks30d.toLocaleString('en-US')}</b> {overview.clicks30d === 1 ? 'click' : 'clicks'}
           </span>
           <span>
             <b className="text-base font-semibold tabular-nums text-foreground">{overview.unique30d.toLocaleString('en-US')}</b> unique
             <span className="hidden min-[410px]:inline"> visitors</span>
           </span>
           <span className="tabular-nums">
-            <b className="text-base font-semibold tabular-nums text-foreground">{overview.bots30d.toLocaleString('en-US')}</b> bot clicks
+            <b className="text-base font-semibold tabular-nums text-foreground">{overview.bots30d.toLocaleString('en-US')}</b> {overview.bots30d === 1 ? 'bot click' : 'bot clicks'}
           </span>
         </div>
       </div>
@@ -919,7 +919,7 @@ function LinkCard({
             >
               <BarChart3 className="size-4" />
               <ClickUsage count={link.clickCount} max={link.maxClicks} />
-              <span className="hidden min-[380px]:inline">total</span> clicks
+              <span className="hidden min-[380px]:inline">total</span> {link.clickCount === 1 ? 'click' : 'clicks'}
             </Link>
             <ChevronRight className="size-4 group-open/details:rotate-90" />
             </span>
@@ -948,6 +948,7 @@ function RowMenu({ link, actions, mobile = false }: { link: LinkRow; actions: Ro
       icon: actions.edit ? Pencil : Info,
       run: actions.edit ?? actions.open,
     },
+    { label: 'History and monitoring', icon: History, run: actions.edit ? () => window.location.assign('/dashboard/workspaces?org=&id='+encodeURIComponent(link.id)) : undefined },
     { label: 'Copy short link', icon: Copy, run: actions.copy },
     { label: 'QR code', icon: QrCode, run: actions.qr },
     { label: paused ? 'Resume link' : 'Pause link', icon: paused ? Play : Pause, run: actions.togglePause },

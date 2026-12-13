@@ -9,7 +9,7 @@ type Series = ReturnType<typeof compareDays>
 type Metric = 'count' | 'previous'
 
 /** One shared UTC time scale. Native range input supplies keyboard and screen-reader navigation. */
-export function TrafficChart({ series, compare }: { series: Series; compare: boolean }) {
+export function TrafficChart({ series, compare, changedDays = [] }: { series: Series; compare: boolean; changedDays?: string[] }) {
   const [cursor, setCursor] = useState<number | null>(null)
   const slider = useRef<HTMLInputElement>(null)
   useEffect(() => {
@@ -32,6 +32,7 @@ export function TrafficChart({ series, compare }: { series: Series; compare: boo
   if (!current) return null
   const summary =
     `${fullDate.format(new Date(current.day))}, ${current.count} clicks, ${current.unique} unique visitors` +
+    (changedDays.includes(current.day) ? ', link updated' : '') +
     (compare ? `, ${current.previous} clicks on ${fullDate.format(new Date(current.previousDay))}` : '')
   return (
     <div className="@container py-3 pr-4 pl-11 text-xs text-muted-foreground">
@@ -47,6 +48,9 @@ export function TrafficChart({ series, compare }: { series: Series; compare: boo
               {axisNumber.format(tick * step)}
             </span>
           </div>
+        ))}
+        {series.map((point, i) => changedDays.includes(point.day) && (
+          <span key={point.day} aria-hidden className="absolute inset-y-0 border-l border-dashed border-amber-500" style={{ left: x(i) + '%' }} />
         ))}
         <svg
           aria-hidden
@@ -136,6 +140,7 @@ export function TrafficChart({ series, compare }: { series: Series; compare: boo
                 ...(y(current.count) < 50 ? { bottom: 0 } : { top: 0 }),
               }}
             >
+              {changedDays.includes(current.day) && <span>Link updated</span>}
               <b>{fullDate.format(new Date(current.day))}</b>
               <span className="flex items-center gap-2">
                 <i className="size-2 rounded-full bg-primary" />

@@ -67,6 +67,7 @@ function Redirecting({ url }: { url: string }) {
 }
 
 function Consent({ view }: { view: Extract<AuthorizationView, { kind: 'consent' }> }) {
+  const [organizationId, setOrg] = useState('')
   const [scopes, setScopes] = useState<Set<ApiScope>>(new Set(view.scopes.filter((s) => !s.endsWith(':write'))))
   const [busy, setBusy] = useState(false)
 
@@ -74,7 +75,7 @@ function Consent({ view }: { view: Extract<AuthorizationView, { kind: 'consent' 
     e.preventDefault()
     setBusy(true)
     try {
-      const { url } = await approveAuthorization({ data: { ...view.params, scopes: [...scopes] } })
+      const { url } = await approveAuthorization({ data: { ...view.params, organizationId, scopes: [...scopes] } })
       leave(url)
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Could not approve the app')
@@ -95,6 +96,12 @@ function Consent({ view }: { view: Extract<AuthorizationView, { kind: 'consent' 
       footer="You can disconnect it any time from Settings, under Connected apps."
     >
       <form onSubmit={approve} className="grid gap-5">
+        {!!view.workspaces.length && <label>Workspace
+          <select className="block w-full rounded-md border bg-background p-2" value={organizationId} onChange={e=>setOrg(e.target.value)}>
+            <option value="">Personal</option>
+            {view.workspaces.map(o=><option key={o.id} value={o.id}>{o.name}</option>)}
+          </select>
+        </label>}
         <fieldset className="grid gap-2">
           <legend className="mb-2 text-sm text-muted-foreground">Choose what {view.clientName} can access.</legend>
           <div className="grid divide-y rounded-xl border">

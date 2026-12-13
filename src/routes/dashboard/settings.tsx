@@ -470,6 +470,7 @@ function TwoFactorRow({ required, onEnabled, ask }: { required: boolean; onEnabl
     const { data, error } = await authClient.twoFactor.enable({ password })
     setLoading(false)
     if (error) return toast.error(error.message ?? 'Could not start two-factor setup')
+    if (data?.method !== "totp") return toast.error("Authenticator setup is unavailable")
     setTotpURI(data?.totpURI ?? null)
     setBackupCodes(data?.backupCodes ?? [])
   }
@@ -720,7 +721,7 @@ function ConnectedAppsRow({ ask }: { ask: Ask }) {
         {apps.map((app) => (
           <Item
             key={app.id}
-            title={<span className="truncate">{app.name}</span>}
+            title={<span className="truncate">{app.name}{app.organizationId && ' · Organization'}</span>}
             meta={<>
               <span>Can {scopeNames(app.scopes)}</span>
               <span>{app.lastUsedAt ? <>Last used <RelativeTime value={app.lastUsedAt} /></> : 'Never used'}</span>
@@ -744,7 +745,8 @@ const EXPIRY_OPTIONS = [
 
 function ApiKeysRow({ ask }: { ask: Ask }) {
   const router = useRouter()
-  const keys = Route.useLoaderData().keys
+  const { keys, workspaces } = Route.useLoaderData()
+  const [organizationId,setOrg]=useState('')
   const [open, setOpen] = useState(false)
   const [name, setName] = useState('')
   const [newKey, setNewKey] = useState<string | null>(null)
@@ -756,7 +758,7 @@ function ApiKeysRow({ ask }: { ask: Ask }) {
     e.preventDefault()
     setLoading(true)
     try {
-      const row = await createApiKey({ data: { name, expiresInDays, scopes: [...scopes] } })
+      const row = await createApiKey({ data: { name, organizationId:organizationId||undefined, expiresInDays, scopes: [...scopes] } })
       setNewKey(row.key)
       setName('')
       router.invalidate()
@@ -796,7 +798,7 @@ function ApiKeysRow({ ask }: { ask: Ask }) {
           <Item
             key={k.id}
             metaClassName="sm:grid sm:[&>*+*]:border-l-0 sm:[&>*+*]:pl-0"
-            title={<span className="flex min-w-0 flex-wrap items-baseline gap-x-2"><span className="break-words font-medium">{k.name}</span><code className="font-mono text-xs text-muted-foreground">{k.keyPrefix}…</code></span>}
+            title={<span className="flex min-w-0 flex-wrap items-baseline gap-x-2"><span className="break-words font-medium">{k.name}{k.organizationId && " · "+(workspaces.find(o=>o.id===k.organizationId)?.name ?? "Organization")}</span><code className="font-mono text-xs text-muted-foreground">{k.keyPrefix}…</code></span>}
             meta={<>
               <span className="text-foreground/85">Can {scopeNames(k.scopes)}</span>
               <span className="flex flex-wrap gap-x-3 [&>*+*]:border-l [&>*+*]:pl-3">
@@ -826,6 +828,12 @@ function ApiKeysRow({ ask }: { ask: Ask }) {
           ) : (
             <form onSubmit={create} className="grid gap-5">
               <div className="grid gap-2">
+                {!!workspaces.length && <label>Workspace
+                  <select className="block w-full rounded-md border bg-background p-2" value={organizationId} onChange={e=>setOrg(e.target.value)}>
+                    <option value="">Personal</option>
+                    {workspaces.map(o=><option key={o.id} value={o.id}>{o.name}</option>)}
+                  </select>
+                </label>}
                 <Label htmlFor="key-name">Name</Label>
                 <Input id="key-name" placeholder="e.g. Newsletter build script" value={name} onChange={(e) => setName(e.target.value)} required />
               </div>

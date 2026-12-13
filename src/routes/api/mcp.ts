@@ -69,7 +69,7 @@ export const Route = createFileRoute('/api/mcp')({
           return json({ jsonrpc: '2.0', id: null, error: { code: JSONRPC_PARSE_ERROR, message: 'Parse error' } }, 400)
         }
         const reply = await handlePost(linkifyMcpServer, request.headers, body, {
-          actor: { id: key.userId, role: key.role },
+          actor: { id: key.userId, role: key.role, organizationId: key.organizationId },
           keyId: key.id,
           scopes: key.scopes,
           headers: request.headers,
