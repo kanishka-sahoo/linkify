@@ -6,7 +6,7 @@ import {
 } from 'lucide-react'
 import { authClient } from '~/lib/auth-client'
 import {
-  instanceSummary, setWorkspaceCreation, createGuest, createUser, deactivateUser, deleteUser, listUsers, reactivateUser, setGuestAccess, setUserRole,
+  instanceSummary, setStudioPolicy, setWorkspaceCreation, createGuest, createUser, deactivateUser, deleteUser, listUsers, reactivateUser, setGuestAccess, setUserRole,
   takeOverLinks,
 } from '~/lib/users'
 import { Button } from '~/components/ui/button'
@@ -147,6 +147,43 @@ function UsersPage() {
           >
             {summary.creation ? 'Disable creation' : 'Enable creation'}
           </Button>
+          <div className="flex w-full flex-wrap items-center justify-between gap-4 border-t pt-4">
+            <div className="max-w-xl">
+              <h2 className="font-semibold">QR Studio availability</h2>
+              <p className="mt-1 text-muted-foreground">
+                {summary.studioLocked
+                  ? 'Disabled by LINKIFY_QR_STUDIO on the server.'
+                  : 'Let users and workspace owners opt in. Quick QR downloads and existing printed codes stay available.'}
+              </p>
+              <p className="mt-2 text-muted-foreground">
+                {summary.inventory.designs} designs · {summary.inventory.active} active placement URLs
+              </p>
+            </div>
+            <Button
+              variant="outline"
+              disabled={saving || summary.studioLocked}
+              onClick={async () => {
+                if (
+                  summary.studio &&
+                  !confirm(
+                    'Disable QR Studio for everyone? Saved designs and published placements will remain. Active local exports will stop at the next access check.',
+                  )
+                )
+                  return
+                setSaving(true)
+                try {
+                  await setStudioPolicy({ data: !summary.studio })
+                  await router.invalidate()
+                } catch (e) {
+                  toast.error((e as Error).message)
+                } finally {
+                  setSaving(false)
+                }
+              }}
+            >
+              {summary.studio && !summary.studioLocked ? 'Disable QR Studio' : 'Allow QR Studio'}
+            </Button>
+          </div>
         </section>
       )}
     </div>

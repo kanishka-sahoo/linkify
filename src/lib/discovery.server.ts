@@ -10,6 +10,9 @@ export async function impact(actor: Actor, ids: string[], analytics = true) {
   if (!ids.length) return []
   return (
     await db.execute(sql`select l.id,l.code,
+ (select json_agg(x) from (
+ select a.kind,a.name from platform_assets a where (a.link=l.id or a.config->>'variant'=l.id or a.config->>'end'=l.id) and a.org is not distinct from l.organization_id and a.owner=${actor.id} and kind<>'dismiss'
+ union all select 'Bio page',handle from bio_pages b where b.user_id=${actor.id} and b.org is not distinct from l.organization_id and (b.live->'links' @> jsonb_build_array(jsonb_build_object('ref',l.id)) or b.draft->'links' @> jsonb_build_array(jsonb_build_object('ref',l.id))))x) managed,
  (select json_agg(json_build_object('label',label,'owner',owner,'quantity',quantity)) from placements where link_id=l.id and retired_at is null) placements,
  (select json_agg(json_build_object('source',s.root,'path',e.path,'anchor',anchor,'seen',seen,'coverage',coverage,'stale',seen<now()-interval '7 days')) from evidence e join sources s on s.id=e.source_id where e.link_id=l.id and s.actor=${actor.id} and s.organization_id is not distinct from l.organization_id) references_found,
  case when ${analytics} and not l.privacy_enabled and (l.organization_id is null or 'stats'=any(link_rights(l,${actor.id}))) then

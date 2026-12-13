@@ -1,0 +1,20 @@
+{
+  "manifest_version": 3,
+  "name": "Linkify",
+  "version": "1.0.0",
+  "description": "Send a link to your Linkify dashboard or open a go shortcut.",
+  "permissions": [
+    "activeTab",
+    "storage",
+    "contextMenus"
+  ],
+  "omnibox": {
+    "keyword": "go"
+  },
+  "action": {
+    "default_popup": "popup.html"
+  },
+  "background": {
+    "service_worker": "background.js"
+  }
+}

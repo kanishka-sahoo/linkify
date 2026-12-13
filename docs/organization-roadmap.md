@@ -1,5 +1,7 @@
 # Linkify unified product roadmap
 
+**Next releases** — [Phases 7–17](product-roadmap.md) cover QR and bio studios, secure sharing, integrations, internal shortcuts, campaigns, intelligence, automation, website analytics and plugins.
+
 **Status** — Phases 0–6 have implementations available for local evaluation. See [workspaces](workspaces.md), [operations](operations.md) and [controlled changes and recovery](controlled-changes.md) for deployment, exercised scenarios and remaining release checks. The acceptance criteria below are release targets. Live hosting, enterprise identity providers, physical mobile devices and production load still require validation.
 
 [Product](#1-product-outcome) · [Permissions](#2-ownership-and-authorization) · [Sharing](#3-sharing-and-discovery) · [Administration](#4-administration-at-scale) · [Migration](#5-implementation-in-this-repository) · [Delivery phases](#6-delivery-sequence-and-release-gates) · [Feature specifications](#7-feature-specifications)

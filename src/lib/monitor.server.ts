@@ -184,7 +184,7 @@ export async function deliverEvents() {
     attempts: number
   }>(sql`
     with due as (select e.id from link_events e join links l on l.id=e.link_id
-      where ((e.kind not like '% · webhook' and e.kind not in ('expiry','ended','failure','departure','clicks','spike')) or exists(select from automations a where a.id=e.id and not a.paused and flow_allowed(a,l)))
+      where ((e.kind not like '% · webhook' and e.kind not in ('expiry','ended','failure','departure','clicks','spike','inactive')) or exists(select from automations a where a.id=e.id and not a.paused and flow_allowed(a,l)))
       and next_attempt<=now() and delivered_at is null and attempts<5
       and (l.organization_id is null or exists(select 1 from organizations o where o.id=l.organization_id and o.integrations))
       order by next_attempt limit 12 for update of e skip locked)

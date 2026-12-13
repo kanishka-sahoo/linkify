@@ -1,6 +1,6 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { ArrowUpRight, Globe, Music2, Play, ShoppingBag, Mail, Camera, Code2 } from 'lucide-react'
-import { themes, type Bio } from '~/lib/bio'
+import { themes, embed, type Block, type Bio } from '~/lib/bio'
 import { BrandMark } from './auth-shell'
 
 function icon(url: string) {
@@ -32,9 +32,24 @@ function icon(url: string) {
       return Globe
   }
 }
-export function BioProfile({ profile: p, preview = false }: { profile: Bio; preview?: boolean }) {
+export function BioProfile({
+  profile: p,
+  handle,
+  preview = false,
+}: {
+  profile: Bio
+  handle?: string
+  preview?: boolean
+}) {
+  const [loadAvatar, showAvatar] = useState(false)
   const [broken, setBroken] = useState('')
-  const [paper, ink, accent, wave, card] = themes[p.theme]
+  const [paper, ink, accent, wave, card] = p.colors ?? themes[p.theme]
+  const track = (kind: string) => {
+    if (handle && p.measure) void send(handle, { kind }).catch(() => {})
+  }
+  useEffect(() => {
+    track('view')
+  }, [handle])
   return (
     <div style={{ background: paper, color: ink }} className={preview ? 'min-h-[32rem]' : 'min-h-dvh'}>
       <div className="relative h-36 overflow-hidden" style={{ background: wave }}>
@@ -49,7 +64,11 @@ export function BioProfile({ profile: p, preview = false }: { profile: Bio; prev
           className="grid size-28 place-items-center overflow-hidden rounded-full border-[5px] text-4xl font-semibold tracking-tight"
           style={{ borderColor: paper, background: card, color: accent }}
         >
-          {p.avatar !== broken && p.avatar.startsWith('https://') ? (
+          {p.avatar !== broken && p.avatar.startsWith('https://') && !preview && !loadAvatar ? (
+            <button className="text-sm" onClick={() => showAvatar(true)}>
+              Load photo
+            </button>
+          ) : p.avatar !== broken && p.avatar.startsWith('https://') ? (
             <img
               onError={() => setBroken(p.avatar)}
               src={p.avatar}
@@ -74,12 +93,30 @@ export function BioProfile({ profile: p, preview = false }: { profile: Bio; prev
           {p.about}
         </p>
         <div className="mt-7 grid w-full grid-cols-1 gap-3">
-          {p.links.map(({ url, label }, i) => {
+          {p.links.map((b, i) => {
+            const { url, label, type } = b
+            if (type === 'Heading')
+              return (
+                <h2 className="mt-3 break-words text-xl font-bold" key={i}>
+                  {label}
+                </h2>
+              )
+            if (type === 'Text')
+              return (
+                <p className="break-words" key={i}>
+                  {label}
+                </p>
+              )
+            if (type === 'Image') return <Picture key={i} block={b} preview={preview} />
+            if (type === 'YouTube' || type === 'Spotify') return <Media key={i} block={b} />
+            if (type === 'Contact' || type === 'Newsletter') return <Signup key={i} block={b} handle={handle} />
+
             const Icon = icon(url)
             return (
               <a
                 key={i}
                 href={preview ? undefined : url}
+                onClick={() => track('click-' + (i + 1))}
                 rel="noopener noreferrer ugc"
                 className="flex min-h-15 items-center justify-between gap-3 rounded-2xl px-5 py-4 font-semibold shadow-sm transition-transform hover:-translate-y-0.5 focus-visible:outline-2"
                 style={{ background: card }}
@@ -91,11 +128,88 @@ export function BioProfile({ profile: p, preview = false }: { profile: Bio; prev
             )
           })}
         </div>
-        <div className="mt-10 flex items-center gap-1.5 text-sm font-semibold">
-          <BrandMark className="size-5" />
-          Linkify
-        </div>
+        {!p.hideBrand && (
+          <div className="mt-10 flex items-center gap-1.5 text-sm font-semibold">
+            <BrandMark className="size-5" />
+            Linkify
+          </div>
+        )}
       </div>
     </div>
+  )
+}
+
+function Media({ block: b }: { block: Block }) {
+  const [load, set] = useState(false)
+  let src = ''
+  try {
+    src = embed(b)
+  } catch {}
+  return load && src ? (
+    <iframe
+      className="aspect-video w-full rounded-xl"
+      src={src}
+      title={b.label}
+      allowFullScreen
+      referrerPolicy="no-referrer"
+    />
+  ) : (
+    <button className="rounded-xl border p-4" onClick={() => set(true)}>
+      Load {b.type} · {b.label}
+    </button>
+  )
+}
+function send(handle: string, data: Record<string, string>) {
+  return fetch('/api/page', {
+    method: 'POST',
+    keepalive: true,
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ handle, ...data }),
+  })
+}
+function Signup({ block: b, handle }: { block: Block; handle?: string }) {
+  const [status, set] = useState('')
+  return (
+    <form
+      className="grid min-w-0 gap-2 rounded-xl border p-4"
+      onSubmit={async (e) => {
+        e.preventDefault()
+        if (!handle) return
+        const data = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>
+        const res = await send(handle, { ...data, kind: b.type! }).catch(() => null)
+        set(res?.ok ? 'Thanks for getting in touch.' : 'Could not send. Please try again.')
+      }}
+    >
+      <strong>{b.label}</strong>
+      <input className="min-w-0 rounded-lg border p-2" type="email" placeholder="Email" name="email" required />
+      {b.type === 'Contact' && (
+        <textarea placeholder="Message" name="message" maxLength={1500} required className="rounded-lg border p-2" />
+      )}
+      <label>
+        <input type="checkbox" required name="consent" />{' '}
+        {b.type === 'Contact' ? 'I agree to be contacted.' : 'Send me email updates.'}
+      </label>
+      <button disabled={!handle || status.startsWith('Thanks')} className="rounded-lg bg-black p-2 text-white">
+        Send
+      </button>
+      <span role="status">{status}</span>
+    </form>
+  )
+}
+
+function Picture({ block, preview }: { block: Block; preview: boolean }) {
+  const [show, set] = useState(preview)
+  return show ? (
+    <img
+      className="w-full rounded-xl"
+      loading="lazy"
+      referrerPolicy="no-referrer"
+      src={block.url || undefined}
+      alt={block.label}
+    />
+  ) : (
+    <button className="rounded-xl border p-4" onClick={() => set(true)}>
+      Load image · {block.label}
+    </button>
   )
 }

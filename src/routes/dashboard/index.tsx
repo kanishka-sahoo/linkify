@@ -1,3 +1,4 @@
+import {dependencies} from '~/components/link-impact'
 import { DeleteLinksDialog } from '~/components/delete-links-dialog'
 import { LinkCommands } from '~/components/link-commands'
 import { FloatingNewLink, QuickLink } from '~/components/quick-link'
@@ -140,6 +141,14 @@ function LinksPage() {
   }, [])
   const [deleting, setDeleting] = useState<LinkRow | 'bulk' | null>(null)
   const [draft, setDraft] = useState('')
+  useEffect(()=>{
+    navigator.serviceWorker?.register('/sw.js').catch(()=>{})
+    const value=new URLSearchParams(location.hash.slice(1)).get('save')
+    if(value&&/^https?:\/\//i.test(value)){
+      setDraft(value)
+      history.replaceState(history.state,'',location.pathname+location.search)
+    }
+  },[])
   const [created, setCreated] = useState<LinkRow>()
   const latest = created && (links.find((link) => link.id === created.id) ?? created)
   const [filtersOpen, setFiltersOpen] = useState(false)
@@ -258,6 +267,10 @@ function LinksPage() {
 
   async function changeStatus(link: LinkRow, status: 'active' | 'paused', undo = false) {
     try {
+      if(status==='paused'&&!undo){
+        const refs=await dependencies([link.id]).catch(()=>'Coverage unavailable')
+        if(refs&&!confirm('Pause this link? Review dependencies first.\n'+refs))return
+      }
       await editLinkField({ data: { id: link.id, status } })
       refresh()
       toast.success(status === 'paused' ? 'Link paused' : 'Link resumed', {
@@ -633,7 +646,7 @@ function LinksPage() {
         onSaved={refresh}
       />
       {!readOnly && deleting && (
-        <DeleteLinksDialog
+        <DeleteLinksDialog ids={deleting==="bulk"?[...selected]:[deleting.id]}
           target={deleting === 'bulk' ? plural(selected.size, 'link') : `/${deleting.code}`}
           count={deleting === 'bulk' ? selected.size : 1}
           onClose={() => setDeleting(null)}

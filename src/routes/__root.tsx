@@ -19,6 +19,7 @@ export const Route = createRootRoute({
       { title: 'Linkify' },
     ],
     links: [
+      {rel:'manifest',href:'/manifest.webmanifest'},
       { rel: 'stylesheet', href: appCss },
       // Inline icon so browsers don't make a wasted /favicon.ico request.
       {

@@ -1,6 +1,6 @@
 # Operations and programmable links
 
-Use PostgreSQL 15 or newer. Apply all migrations through [0018](../drizzle/0018_bio_pages.sql) with `npm run db:migrate` before deploying the new build. Every redirect server must understand conditional routes. Back up the database first. Keep using the normal shortening screen if you only need a personal link.
+Use PostgreSQL 15 or newer. Apply all migrations through [0019](../drizzle/0019_studio.sql) with `npm run db:migrate` before deploying the new build. Every redirect server must understand conditional routes. Back up the database first. Keep using the normal shortening screen if you only need a personal link.
 
 ## Preview a change
 

@@ -8,7 +8,9 @@ Migration [0017](../drizzle/0017_workspace_growth.sql) preserves existing member
 
 ## Choose what you need
 
-- **Personal** opens your own links, including when you are an instance administrator. Open **Personal tools → Features** to pin favorites, recent links or Operations. Shortcut choices follow your account. Favorites and recent selections are local to the browser. Unpinned tools remain under **More**. On phones, **More** also holds extra tabs.
+See [optional features and QR Studio](qr-studio.md) for installation policy, team defaults, personal overrides and print inventory.
+
+- **Personal** opens your own links, including when you are an instance administrator. Open **Tools → Features** to pin favorites, recent links or Operations. Shortcut choices follow your account. Favorites and recent selections are local to the browser. Unpinned tools remain under **More**. On phones, **More** also holds extra tabs.
 - **Account settings** manages your login and credentials. Instance administrators can open **Instance administration** from the same account menu. **Users** manages installation accounts and includes **All personal links**. **Organizations** lists shared workspaces and counts. Only joined workspaces can be opened. **Settings** controls new workspace creation. `LINKIFY_ORGANIZATIONS=off` overrides that switch. Invitations to existing workspaces still work.
 - **Features** lets owners turn on analytics, the directory, developer integrations, multiple teams and the org chart independently. Team leads can pin Operations for their team under **People**. Shortcuts never grant permissions or stop jobs.
 - **Multiple teams** preserves the first team and its roles. Assign new members to teams explicitly once enabled. The workspace and teams can have separate names. Multiple teams must stay enabled while more than one exists.

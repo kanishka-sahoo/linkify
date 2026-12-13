@@ -360,9 +360,21 @@ export const instanceSummary = createServerFn({ method: 'GET' }).handler(async (
       exists(select from active_members m where m.organization_id=o.id and m.user_id=${actor.id}) joined,
       o.identity and o.integrations and o.id=${process.env.SCIM_ORG_ID ?? ''} as identity
     from organizations o order by lower(o.name),o.id`)
-  const [policy] = (await db.execute(sql`select creation from instance_options where id=1`)).rows
+  const [policy] = (await db.execute(sql`select creation,studio from instance_options where id=1`)).rows
+  const [inventory] = (
+    await db.execute<{ designs: number; active: number }>(
+      sql`select (select count(*)::int from qr_designs) designs,(select count(*)::int from placements where retired_at is null and print_base is not null) active`,
+    )
+  ).rows
   const locked = process.env.LINKIFY_ORGANIZATIONS === 'off'
-  return { organizations: rows, locked, creation: !locked && policy?.creation !== false }
+  return {
+    organizations: rows,
+    inventory,
+    locked,
+    studio: policy?.studio !== false,
+    studioLocked: process.env.LINKIFY_QR_STUDIO === 'off',
+    creation: !locked && policy?.creation !== false,
+  }
 })
 
 export const setWorkspaceCreation = createServerFn({ method: 'POST' })
@@ -377,5 +389,20 @@ export const setWorkspaceCreation = createServerFn({ method: 'POST' })
       sql`insert into instance_options(id,creation) values(1,${data}) on conflict(id) do update set creation=excluded.creation`,
     )
     await auditEvent({ actorUserId: actor.id, action: 'instance.creation', metadata: { enabled: data } })
+    return { ok: true }
+  })
+
+export const setStudioPolicy = createServerFn({ method: 'POST' })
+  .validator((v: unknown) => {
+    if (typeof v !== 'boolean') throw Error('Choose a policy')
+    return v
+  })
+  .handler(async ({ data }) => {
+    const actor = await requireAdmin()
+    if (process.env.LINKIFY_QR_STUDIO === 'off') throw Error('Disabled by installation')
+    await db.execute(
+      sql`insert into instance_options(id,studio) values(1,${data}) on conflict(id) do update set studio=excluded.studio`,
+    )
+    await auditEvent({ actorUserId: actor.id, action: 'instance.studio', metadata: { enabled: data } })
     return { ok: true }
   })

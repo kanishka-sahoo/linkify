@@ -37,6 +37,12 @@ export function LinkQrDialog({ code, onClose }: { code: string | null; onClose: 
                 <Download /> Download PNG
               </a>
             </Button>
+            <a
+              className="text-sm font-medium text-primary"
+              href={'/dashboard/workspaces?studio=' + encodeURIComponent(code)}
+            >
+              Customize in QR Studio
+            </a>
           </div>
         )}
       </DialogContent>

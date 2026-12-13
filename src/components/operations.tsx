@@ -582,7 +582,7 @@ export function Operations({ data, initial }: { data: Data; initial?: string }) 
 type Outcome = {
   previews?: { label?: string; code: string; url?: string; state?: string; trace?: string[] }[]
   changes?: { id: string; revision: number; before: Row; after: Row }[]
-  dependencies?: { code: string; placements?: Row[]; references_found?: Row[]; inferred?: Row[] }[]
+  dependencies?: { code: string; placements?: Row[]; managed?:Row[]; references_found?: Row[]; inferred?: Row[] }[]
   rows?: Row[]
   duplicates?: number
   key?: string
@@ -630,6 +630,7 @@ function Result({ value: v }: { value: Outcome }) {
       {v.dependencies?.map((d) => (
         <div key={d.code}>
           <strong>/{d.code} · Dependencies</strong>
+          {d.managed?.map((r,i)=><p key={i}>{r.kind} · {r.name}</p>)}
           {d.placements?.map((r, i) => (
             <p key={i}>
               Registered · {r.label} · {r.owner} {r.quantity && '× ' + r.quantity}
