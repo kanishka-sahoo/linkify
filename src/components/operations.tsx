@@ -1,3 +1,7 @@
+import { useDecision } from '~/components/confirm-dialog'
+import { Checkbox } from '~/components/ui/checkbox'
+import { Textarea } from '~/components/ui/textarea'
+import { NativeSelect } from '~/components/ui/native-select'
 import { Branches, Workflow } from './flow-editor'
 import { useEffect, useState } from 'react'
 import { Button } from '~/components/ui/button'
@@ -26,6 +30,7 @@ const field = 'rounded-md border bg-background p-2 text-sm'
 const line = 'flex flex-wrap items-center gap-2'
 const block = 'grid min-w-0 gap-3 py-5 [&_h3]:font-semibold'
 export function Operations({ data, initial }: { data: Data; initial?: string }) {
+  const { decide } = useDecision()
   const org = data.current?.id ?? ''
   const [overview, setOverview] = useState<Overview>()
   const [output, setOutput] = useState<unknown>()
@@ -136,18 +141,23 @@ export function Operations({ data, initial }: { data: Data; initial?: string }) 
           .filter(([section]) => section !== 'bulk' || data.manage)
           .filter(([section]) => section !== 'policy' || data.current?.role === 'owner')
           .map(([section, t]) => (
-            <button
+            <Button
+              variant="link"
+              size="content"
               type="button"
               className="cursor-pointer text-primary hover:underline"
               key={t}
               onClick={() => {
                 const h = document.getElementById('operations-' + section)
                 if (h)
-                  window.scrollTo({ top: window.scrollY + h.getBoundingClientRect().top - 120, behavior: 'smooth' })
+                  window.scrollTo({
+                    top: window.scrollY + h.getBoundingClientRect().top - 120,
+                    behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+                  })
               }}
             >
               {t}
-            </button>
+            </Button>
           ))}
       </nav>
       <section className={block}>
@@ -155,9 +165,9 @@ export function Operations({ data, initial }: { data: Data; initial?: string }) 
         <p className="text-muted-foreground">
           Test an authorized visit without recording traffic. Rules run in order. The first match wins.
         </p>
-        <select
+        <NativeSelect
           aria-label="Choose link"
-          className={field}
+          className="w-full"
           value={id}
           onChange={(e) => (e.target.value ? run('inspect', { id: e.target.value }) : setId(''))}
         >
@@ -170,7 +180,7 @@ export function Operations({ data, initial }: { data: Data; initial?: string }) 
                 /{l.code} · {l.title}
               </option>
             ))}
-        </select>
+        </NativeSelect>
         {id && (
           <>
             <label>
@@ -221,13 +231,13 @@ export function Operations({ data, initial }: { data: Data; initial?: string }) 
                   }
                 }}
               >
-                <select aria-label="Historical version" name="version" className={field}>
+                <NativeSelect aria-label="Historical version" name="version" className="w-full">
                   {versions.map((v) => (
                     <option key={v.revision} value={v.revision}>
                       Version {v.revision}
                     </option>
                   ))}
-                </select>
+                </NativeSelect>
                 <Button variant="outline">Replay version</Button>
               </form>
             </div>
@@ -236,13 +246,21 @@ export function Operations({ data, initial }: { data: Data; initial?: string }) 
         {edits.map((e) => (
           <div key={e.id} className={line}>
             <span className="break-all">{e.url}</span>
-            <button onClick={() => setEdits(edits.filter((x) => x.id !== e.id))}>Remove</button>
+            <Button
+              variant="ghost"
+              size="content"
+              type="button"
+              className="p-2"
+              onClick={() => setEdits(edits.filter((x) => x.id !== e.id))}
+            >
+              Remove
+            </Button>
           </div>
         ))}
         {!id && !edits.length && (
           <details>
             <summary className="cursor-pointer">Use a linkify.yaml manifest</summary>
-            <textarea
+            <Textarea
               value={manifest}
               onChange={(e) => setManifest(e.target.value)}
               className={field + ' mt-2 w-full font-mono'}
@@ -278,12 +296,12 @@ export function Operations({ data, initial }: { data: Data; initial?: string }) 
             }
           }}
         >
-          <select name="device" aria-label="Device" className={field}>
+          <NativeSelect name="device" aria-label="Device" className="w-full">
             <option value="unknown">Unknown device</option>
             <option>mobile</option>
             <option>desktop</option>
             <option>tablet</option>
-          </select>
+          </NativeSelect>
           {['language', 'region', 'returning'].map((k) => (
             <Input className="max-w-32" key={k} name={k} placeholder={k} />
           ))}
@@ -439,7 +457,7 @@ export function Operations({ data, initial }: { data: Data; initial?: string }) 
             access and credentials.
           </p>
           <input type="file" accept=".csv" onChange={(e) => e.target.files?.[0]?.text().then(setCsv)} />
-          <textarea className={field + ' font-mono'} rows={4} value={csv} onChange={(e) => setCsv(e.target.value)} />
+          <Textarea className={field + ' font-mono'} rows={4} value={csv} onChange={(e) => setCsv(e.target.value)} />
           <div className={line}>
             <Button onClick={() => run('import', { csv })}>Preview CSV</Button>
             {button('audit', 'Export audit log', '')}
@@ -481,7 +499,7 @@ export function Operations({ data, initial }: { data: Data; initial?: string }) 
                   <Input name="permissions" required placeholder="open,view,edit,stats" className="max-w-52" />
                 ) : (
                   <label>
-                    <input type="checkbox" name="write" value="yes" /> Allow writes
+                    <Checkbox name="write" value="yes" /> Allow writes
                   </label>
                 )}
                 <Button variant="outline">{action === 'role' ? 'Create role' : 'Issue service key'}</Button>
@@ -498,14 +516,21 @@ export function Operations({ data, initial }: { data: Data; initial?: string }) 
           </p>
           <form
             className={line}
-            onSubmit={(e) => {
+            onSubmit={async (e) => {
               e.preventDefault()
-              if (confirm('Apply these publishing and cleanup settings to this organization?'))
-                run('policy', Object.fromEntries(new FormData(e.currentTarget)))
+              const policy = Object.fromEntries(new FormData(e.currentTarget))
+              if (
+                await decide(
+                  'Apply settings',
+                  false,
+                  'Apply these publishing and cleanup settings to this organization?',
+                )
+              )
+                run('policy', policy)
             }}
           >
-            <select
-              className={field}
+            <NativeSelect
+              className="w-full"
               name="policy"
               aria-label="Protection policy"
               defaultValue={overview.settings?.policy}
@@ -513,7 +538,7 @@ export function Operations({ data, initial }: { data: Data; initial?: string }) 
               <option value="standard">Selected links</option>
               <option value="public">All public links</option>
               <option value="all">All organization links</option>
-            </select>
+            </NativeSelect>
             <label>
               Retention days (0 uses defaults)
               <Input
@@ -582,7 +607,7 @@ export function Operations({ data, initial }: { data: Data; initial?: string }) 
 type Outcome = {
   previews?: { label?: string; code: string; url?: string; state?: string; trace?: string[] }[]
   changes?: { id: string; revision: number; before: Row; after: Row }[]
-  dependencies?: { code: string; placements?: Row[]; managed?:Row[]; references_found?: Row[]; inferred?: Row[] }[]
+  dependencies?: { code: string; placements?: Row[]; managed?: Row[]; references_found?: Row[]; inferred?: Row[] }[]
   rows?: Row[]
   duplicates?: number
   key?: string
@@ -630,7 +655,11 @@ function Result({ value: v }: { value: Outcome }) {
       {v.dependencies?.map((d) => (
         <div key={d.code}>
           <strong>/{d.code} · Dependencies</strong>
-          {d.managed?.map((r,i)=><p key={i}>{r.kind} · {r.name}</p>)}
+          {d.managed?.map((r, i) => (
+            <p key={i}>
+              {r.kind} · {r.name}
+            </p>
+          ))}
           {d.placements?.map((r, i) => (
             <p key={i}>
               Registered · {r.label} · {r.owner} {r.quantity && '× ' + r.quantity}

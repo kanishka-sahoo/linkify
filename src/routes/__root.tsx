@@ -1,10 +1,6 @@
+import { Button } from '~/components/ui/button'
 import { FOLD_PATH } from '~/lib/brand'
-import {
-  HeadContent,
-  Outlet,
-  Scripts,
-  createRootRoute,
-} from '@tanstack/react-router'
+import { HeadContent, Outlet, Scripts, createRootRoute } from '@tanstack/react-router'
 import { Toaster } from 'sonner'
 import type { ReactNode } from 'react'
 import appCss from '~/styles.css?url'
@@ -19,7 +15,7 @@ export const Route = createRootRoute({
       { title: 'Linkify' },
     ],
     links: [
-      {rel:'manifest',href:'/manifest.webmanifest'},
+      { rel: 'manifest', href: '/manifest.webmanifest' },
       { rel: 'stylesheet', href: appCss },
       // Inline icon so browsers don't make a wasted /favicon.ico request.
       {
@@ -34,10 +30,10 @@ export const Route = createRootRoute({
     <AuthShell>
       <div className="grid w-full max-w-md gap-3 rounded-2xl border bg-card p-8">
         <h1 className="text-3xl font-semibold tracking-tight">Page not found</h1>
-        <p className="text-pretty text-muted-foreground">
-          Check the address for typos, or start from the home page.
-        </p>
-        <a href="/" className="mt-3 inline-flex h-10 w-fit items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground shadow-sm hover:bg-primary/90 dark:bg-[#405ed7] dark:text-white">Go to the home page</a>
+        <p className="text-pretty text-muted-foreground">Check the address for typos, or start from the home page.</p>
+        <Button asChild>
+          <a href="/">Go to the home page</a>
+        </Button>
       </div>
     </AuthShell>
   ),
@@ -60,7 +56,7 @@ function RootDocument({ children }: { children: ReactNode }) {
       </head>
       <body>
         {children}
-        <Toaster richColors position="bottom-right" />
+        <Toaster closeButton toastOptions={{ className: 'link-toast' }} position="bottom-right" />
         <Scripts />
       </body>
     </html>

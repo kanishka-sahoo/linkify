@@ -1,3 +1,4 @@
+import { visitorPage } from './visitor-page.server'
 import { sql } from 'drizzle-orm'
 import { nanoid } from 'nanoid'
 import { isbot } from 'isbot'
@@ -9,28 +10,17 @@ import { parameter } from './toolkit'
 import { statistics } from './tools.server'
 const headers = { 'cache-control': 'private, no-store', 'referrer-policy': 'no-referrer' }
 const missing = () => new Response('Unavailable', { status: 404, headers })
-function html(content: string) {
-  return new Response(
-    '<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><title>Linkify</title><main style="font:18px/1.6 system-ui;max-width:35rem;margin:10vh auto;padding:1rem"><b>Linkify</b>' +
-      content +
-      '</main>',
-    {
-      headers: {
-        ...headers,
-        'content-type': 'text/html; charset=utf-8',
-        'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'",
-      },
-    },
-  )
-}
 export async function report(id: string) {
   const [a] = await rows(
     sql`select a.id from platform_assets a join links l on l.id=a.link where a.kind='campaign' and a.enabled and a.config->>'report'=${id} and (a.config->>'until')::bigint>${Date.now()} and ${collection} and ${liveOwner} and (l.user_id=a.owner or 'stats'=any(link_rights(l,a.owner))) and l.organization_id is not distinct from a.org`,
   )
   if (!a) return missing()
   const { counts } = await statistics(a.id, true)
-  return html(
-    `<h1>Campaign report</h1><p>${counts.impression || 0} impressions</p><p>${counts.visit || 0} visits</p><p>${counts.conversion || 0} conversions</p>`,
+  return visitorPage(
+    'Campaign report',
+    `<h1>Campaign report</h1><div class="report"><p>${counts.impression || 0} impressions</p><p>${counts.visit || 0} visits</p><p>${counts.conversion || 0} conversions</p></div>`,
+    200,
+    'Campaign report powered by Linkify.',
   )
 }
 export async function campaign(request: Request, id: string) {
@@ -88,7 +78,8 @@ export async function shortcut(request: Request) {
   )
   const options = matches.filter((m) => m.team || !matches.some((t) => t.team && t.org === m.org))
   if (options.length > 1 && !choice)
-    return html(
+    return visitorPage(
+      'Choose a shortcut',
       '<h1>Choose a shortcut</h1>' +
         options
           .map(

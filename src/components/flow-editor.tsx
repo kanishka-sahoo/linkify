@@ -1,3 +1,5 @@
+import { Textarea } from '~/components/ui/textarea'
+import { NativeSelect } from '~/components/ui/native-select'
 import { useState } from 'react'
 import { ArrowDown, ArrowUp, Trash2, GitBranch, Bell, Play } from 'lucide-react'
 import { Input } from '~/components/ui/input'
@@ -93,12 +95,12 @@ export function Branches({ value, change }: { value: string; change: (v: string)
                 >
                   {k === 'url' ? 'Destination' : k + (time ? ' (UTC)' : '')}
                   {k === 'device' ? (
-                    <select className={field} value={r.device ?? ''} onChange={(e) => set(e.target.value)}>
+                    <NativeSelect className="w-full" value={r.device ?? ''} onChange={(e) => set(e.target.value)}>
                       <option value="">Any device</option>
                       {['desktop', 'mobile', 'tablet', 'unknown'].map((v) => (
                         <option key={v}>{v}</option>
                       ))}
-                    </select>
+                    </NativeSelect>
                   ) : (
                     <Input
                       type={time ? 'datetime-local' : k === 'url' ? 'url' : 'text'}
@@ -115,7 +117,7 @@ export function Branches({ value, change }: { value: string; change: (v: string)
       ))}
       <details>
         <summary className="cursor-pointer text-muted-foreground">Edit ordered rules as JSON</summary>
-        <textarea
+        <Textarea
           spellCheck={false}
           aria-label="Ordered rules (JSON)"
           className={field + ' mt-2 w-full font-mono'}
@@ -175,8 +177,8 @@ export function Workflow({ id, run, flows, org }: { id: string; run: Run; flows:
           <div className="grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <label className="grid gap-1">
               When
-              <select
-                className={field}
+              <NativeSelect
+                className="w-full"
                 value={config.trigger}
                 onChange={(e) => set({ ...config, trigger: e.target.value })}
               >
@@ -186,7 +188,7 @@ export function Workflow({ id, run, flows, org }: { id: string; run: Run; flows:
                 <option value="spike">Clicks in one hour</option>
                 <option value="failure">Consecutive failures</option>
                 {org && <option value="departure">Steward leaves or is missing</option>}
-              </select>
+              </NativeSelect>
             </label>
             <label className="grid gap-1">
               Threshold
@@ -200,20 +202,20 @@ export function Workflow({ id, run, flows, org }: { id: string; run: Run; flows:
             </label>
             <label className="grid gap-1">
               Only if
-              <select
-                className={field}
+              <NativeSelect
+                className="w-full"
                 value={config.condition}
                 onChange={(e) => set({ ...config, condition: e.target.value })}
               >
                 <option value="any">Any status</option>
                 <option>active</option>
                 <option>paused</option>
-              </select>
+              </NativeSelect>
             </label>
             <label className="grid gap-1">
               Then
-              <select
-                className={field}
+              <NativeSelect
+                className="w-full"
                 value={config.effect}
                 onChange={(e) => set({ ...config, effect: e.target.value })}
               >
@@ -221,7 +223,7 @@ export function Workflow({ id, run, flows, org }: { id: string; run: Run; flows:
                 <option value="webhook">Signed webhook</option>
                 <option value="propose">Draft a change</option>
                 {org && <option value="reassign">Request reassignment</option>}
-              </select>
+              </NativeSelect>
             </label>
           </div>
           {config.effect === 'propose' && (
@@ -239,7 +241,7 @@ export function Workflow({ id, run, flows, org }: { id: string; run: Run; flows:
           </p>
           <details>
             <summary className="cursor-pointer text-muted-foreground">Import or share a version 1 template</summary>
-            <textarea
+            <Textarea
               aria-label="Template JSON"
               rows={8}
               className={field + ' mt-2 w-full font-mono'}

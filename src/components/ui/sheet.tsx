@@ -1,5 +1,5 @@
 import * as React from 'react'
-import * as DialogPrimitive from '@radix-ui/react-dialog'
+import { Dialog as DialogPrimitive } from 'radix-ui'
 import { X } from 'lucide-react'
 import { cn } from '~/lib/utils'
 
@@ -12,18 +12,18 @@ const SheetContent = React.forwardRef<
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content>
 >(({ className, children, ...props }, ref) => (
   <DialogPrimitive.Portal>
-    <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[2px] motion-safe:data-[state=open]:animate-fade-in motion-safe:data-[state=closed]:animate-fade-out" />
+    <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/45 sm:backdrop-blur-[2px] motion-safe:data-[state=open]:animate-fade-in motion-safe:data-[state=closed]:animate-fade-out" />
     <DialogPrimitive.Content
       ref={ref}
       className={cn(
-        'fixed inset-y-0 right-0 z-50 flex h-full w-full flex-col border-l bg-background shadow-2xl outline-none sm:max-w-md',
+        'fixed inset-y-0 right-0 z-50 flex h-full w-full flex-col sm:border-l bg-background shadow-2xl outline-none sm:max-w-md',
         'motion-safe:data-[state=open]:animate-sheet-in motion-safe:data-[state=closed]:animate-sheet-out',
         className,
       )}
       {...props}
     >
       {children}
-      <DialogPrimitive.Close className="absolute right-4 top-4 grid size-8 cursor-pointer place-items-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring">
+      <DialogPrimitive.Close className="absolute right-3 top-3 grid size-10 cursor-pointer place-items-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring">
         <X className="size-4" />
         <span className="sr-only">Close</span>
       </DialogPrimitive.Close>
@@ -37,11 +37,17 @@ const SheetHeader = ({ className, ...props }: React.HTMLAttributes<HTMLDivElemen
 )
 
 const SheetBody = ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) => (
-  <div className={cn('flex-1 overflow-y-auto px-6 py-5', className)} {...props} />
+  <div className={cn('min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 sm:px-6 py-5', className)} {...props} />
 )
 
 const SheetFooter = ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) => (
-  <div className={cn('flex flex-wrap items-center justify-end gap-2 border-t bg-muted/30 px-6 py-4', className)} {...props} />
+  <div
+    className={cn(
+      'flex flex-wrap items-center justify-end gap-2 border-t bg-muted/30 px-4 sm:px-6 py-4 pb-[max(1rem,env(safe-area-inset-bottom))]',
+      className,
+    )}
+    {...props}
+  />
 )
 
 const SheetTitle = React.forwardRef<

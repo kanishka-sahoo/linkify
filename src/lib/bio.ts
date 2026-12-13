@@ -60,12 +60,16 @@ function field(value: unknown, limit: number, optional = false) {
     throw Error('Check the length of your profile fields.')
   return value.trim()
 }
+export function validBioHandle(handle: string) {
+  return /^[a-z0-9][a-z0-9_-]{1,31}$/.test(handle)
+}
+
 export function parseBio(input: unknown) {
   const data = input as { action: string; handle: string; profile: Bio }
   if (data?.action === 'unpublish' || data?.action === 'delete') return { action: data.action } as const
   if (!['save', 'publish'].includes(data?.action)) throw Error('Unknown action')
   const handle = field(data.handle, 32).toLowerCase()
-  if (!/^[a-z0-9][a-z0-9_-]{1,31}$/.test(handle))
+  if (!validBioHandle(handle))
     throw Error('Choose a handle with 2–32 letters, numbers, underscores or dashes.')
   const p = data.profile
   if (

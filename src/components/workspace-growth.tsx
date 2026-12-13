@@ -1,3 +1,6 @@
+import { useDecision } from '~/components/confirm-dialog'
+import { Checkbox } from '~/components/ui/checkbox'
+import { NativeSelect } from '~/components/ui/native-select'
 import { useState } from 'react'
 import { ChevronRight, Network, UserRound, Users } from 'lucide-react'
 import { Button } from '~/components/ui/button'
@@ -22,9 +25,9 @@ function Option({
 }) {
   return (
     <label className="flex items-start gap-3 py-4">
-      <input
+      <Checkbox
         className="mt-1 size-4 shrink-0 accent-primary"
-        type="checkbox"
+
         name={name}
         defaultChecked={on}
         disabled={disabled}
@@ -37,6 +40,7 @@ function Option({
   )
 }
 export function StudioSwitch({ data, run }: { data: Data; run: Props['run'] }) {
+  const { decide } = useDecision()
   const { available, enabled, counts } = data.studio
   const manage = !data.current || data.current.role === 'owner'
   return (
@@ -60,12 +64,14 @@ export function StudioSwitch({ data, run }: { data: Data; run: Props['run'] }) {
         <Button
           size="sm"
           variant={enabled ? 'outline' : 'default'}
-          onClick={() => {
+          onClick={async () => {
             if (
               enabled &&
-              !confirm(
+              !(await decide(
+                'Turn off QR Studio',
+                true,
                 'Turn off QR Studio? Saved designs and printed codes will remain active. Local batches will stop at the next access check. Retire any codes you want to stop first.',
-              )
+              ))
             )
               return
             run('studioToggle', { enable: enabled ? 'off' : 'on', confirm: 'keep' })
@@ -78,6 +84,7 @@ export function StudioSwitch({ data, run }: { data: Data; run: Props['run'] }) {
   )
 }
 export function Features({ data, run }: Props) {
+  const { decide } = useDecision()
   const { current: w, preferences: pref, groups, providers } = data
   const owner = w?.role === 'owner'
   const many = groups.length > 1
@@ -107,9 +114,9 @@ export function Features({ data, run }: Props) {
             return (
               <label key={title} className="grid gap-1">
                 {title}
-                <select
+                <NativeSelect
                   name={i ? 'studioPin' : 'operations'}
-                  className={field}
+                  className="w-full"
                   defaultValue={
                     i ? (pref?.studioPin ?? 'team') : pref?.hideTools ? 'hide' : pref?.tools ? 'show' : 'team'
                   }
@@ -117,7 +124,7 @@ export function Features({ data, run }: Props) {
                   <option value="team">Team default ({team ? 'pinned by a team' : 'in More'})</option>
                   <option value="show">Always pin when enabled</option>
                   <option value="hide">Keep in More</option>
-                </select>
+                </NativeSelect>
               </label>
             )
           })}
@@ -158,7 +165,7 @@ export function Features({ data, run }: Props) {
         <form
           key={w.id}
           className="border-t pt-5"
-          onSubmit={(e) => {
+          onSubmit={async (e) => {
             e.preventDefault()
             const values = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>
             if (many) values.multiple = 'on'
@@ -167,7 +174,11 @@ export function Features({ data, run }: Props) {
             if (
               w.integrations &&
               !values.integrations &&
-              !confirm('Disable API and app access, webhooks and organization sign-in for this workspace?')
+              !(await decide(
+                'Disable integrations',
+                true,
+                'Disable API and app access, webhooks and organization sign-in for this workspace?',
+              ))
             )
               return
             run('settings', { ...values, features: 'on' })
@@ -358,21 +369,21 @@ export function Chart({ data, run }: Props) {
             <h3 className="font-medium">Edit reporting line</h3>
             <label className="grid min-w-0 gap-1">
               {noun}
-              <select required className={field} value={target} onChange={(e) => select(e.target.value)}>
+              <NativeSelect required className="w-full" value={target} onChange={(e) => select(e.target.value)}>
                 <option value="">Select…</option>
                 {nodes.map((n) => (
                   <option key={n.id} value={n.id}>
                     {n.name}
                   </option>
                 ))}
-              </select>
+              </NativeSelect>
             </label>
             <label className="grid min-w-0 gap-1">
               {kind === 'team' ? 'Parent team' : 'Reports to'}
-              <select
+              <NativeSelect
                 key={target + (current?.parentId ?? '')}
                 disabled={!current}
-                className={field}
+                className="w-full"
                 name="parent"
                 defaultValue={current?.parentId ?? ''}
               >
@@ -384,7 +395,7 @@ export function Chart({ data, run }: Props) {
                       {n.name}
                     </option>
                   ))}
-              </select>
+              </NativeSelect>
             </label>
             <Button disabled={!current} size="sm">
               Save reporting line

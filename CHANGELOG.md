@@ -10,6 +10,10 @@ commits that shipped them; the dates below are the original commit dates.
 ## [Unreleased]
 
 ### Changed
+- Unified the public pages, dashboard, and dialogs with a responsive shadcn
+  interface, keyboard navigation, and reduced-motion support
+- The links list now shows 12 rows initially, expands to 50 on demand, and
+  keeps search available across the full list
 - Redesigned every page in the dashboard's style: the home, sign-in, setup,
   and 404 pages share a branded frame; the analytics page has a new header,
   date-range control, stat strip, and panels; **Settings** is grouped into
@@ -21,6 +25,7 @@ commits that shipped them; the dates below are the original commit dates.
   button. Guests still get the read-only details panel
 
 ### Added
+- Download a short link’s QR code as an SVG or PNG in the selected color
 - OAuth sign-in for the MCP server, so Claude, ChatGPT, and other MCP hosts
   can connect as a custom connector with just the server URL: the user signs
   in to Linkify, picks which permissions to grant, and approves. Implements

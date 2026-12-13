@@ -1,12 +1,19 @@
+import { Field, FieldLabel, FieldDescription } from '~/components/ui/field'
+import { InputGroup, InputGroupAddon, InputGroupInput } from '~/components/ui/input-group'
+import { ToggleGroup, ToggleGroupItem } from '~/components/ui/toggle-group'
+import { useDecision } from '~/components/confirm-dialog'
+import { Checkbox } from '~/components/ui/checkbox'
+import { Textarea } from '~/components/ui/textarea'
+import { NativeSelect } from '~/components/ui/native-select'
 import { LocalTime } from '~/components/local-time'
 import { createFileRoute, redirect, useRouter } from '@tanstack/react-router'
 import { useState, useEffect } from 'react'
-import { ArrowDown, ArrowUp, Copy, ExternalLink, Plus, Trash2, Check } from 'lucide-react'
+import { ArrowLeft, ArrowDown, ArrowUp, Copy, ExternalLink, Plus, Trash2, Check } from 'lucide-react'
 import { toast } from 'sonner'
 import { Input } from '~/components/ui/input'
 import { Button } from '~/components/ui/button'
 import { BioProfile } from '~/components/bio-profile'
-import { parseBio, themes, blocks, blockUrl, visible, type Bio, type Block } from '~/lib/bio'
+import { validBioHandle, parseBio, themes, blocks, blockUrl, visible, type Bio, type Block } from '~/lib/bio'
 import { bioEditor, saveBio, managePage } from '~/lib/bio-page'
 
 export const Route = createFileRoute('/dashboard/bio')({
@@ -20,6 +27,7 @@ export const Route = createFileRoute('/dashboard/bio')({
 })
 
 function Editor() {
+  const { decide } = useDecision()
   const router = useRouter()
   const { page, choices, campaigns, pages, history, submissions, counts, presets } = Route.useLoaderData()
   const { org } = Route.useSearch()
@@ -49,6 +57,7 @@ function Editor() {
   const [handle, rename] = useState(page?.handle ?? '')
   const [busy, saving] = useState(false)
   const [preview, show] = useState(false)
+  const addressReady = validBioHandle(handle)
   const url = base + '/bio/' + handle
   function patch(values: Partial<Bio>) {
     set({ ...profile, ...values })
@@ -64,9 +73,16 @@ function Editor() {
   }
   async function submit(action: string) {
     if (busy) return
-    if (action === 'delete' && !confirm('Delete this profile and release its handle? Your short links will stay.'))
+    if (
+      action === 'delete' &&
+      !(await decide('Delete profile', true, 'Delete this profile and release its handle? Your short links will stay.'))
+    )
       return
-    if (action === 'unpublish' && !confirm('Take this page offline and keep your saved draft?')) return
+    if (
+      action === 'unpublish' &&
+      !(await decide('Unpublish page', true, 'Take this page offline and keep your saved draft?'))
+    )
+      return
     saving(true)
     try {
       const input = { action, handle, profile, page: page?.id ?? 'new', org, revision: page?.revision }
@@ -94,40 +110,49 @@ function Editor() {
     }
   }
   return (
-    <div className="grid min-w-0 gap-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="grid min-w-0 gap-5">
+      <a
+        className="flex w-fit items-center gap-2 text-sm text-muted-foreground hover:text-foreground"
+        href={'/dashboard/tools?org=' + encodeURIComponent(org)}
+      >
+        <ArrowLeft className="size-4" />
+        All tools
+      </a>
+      <div className="flex flex-wrap items-center justify-between gap-3 max-lg:contents">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Link in bio</h1>
+          <h1 className="text-3xl font-semibold tracking-tight">Link in bio</h1>
           <p className="mt-1 text-sm text-muted-foreground">
             One page for all your social profiles, projects and updates.
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2 max-lg:sticky max-lg:top-16 max-lg:z-20 max-lg:bg-sidebar max-lg:py-2 max-sm:*:flex-1 max-sm:*:px-2">
           <Button variant="outline" className="lg:hidden" onClick={() => show(!preview)}>
             {preview ? 'Edit' : 'Preview'}
           </Button>
-          <Button variant="outline" disabled={busy} onClick={() => submit('save')}>
+          <Button variant="outline" disabled={busy || !addressReady} onClick={() => submit('save')}>
             Save draft
           </Button>
-          <Button disabled={busy} onClick={() => submit('publish')}>
+          <Button disabled={busy || !addressReady} onClick={() => submit('publish')}>
             {page?.live ? 'Publish changes' : 'Publish'}
           </Button>
         </div>
       </div>
-      <div className="flex flex-wrap gap-2 text-sm">
-        <select
-          className="max-w-full rounded-lg border bg-card px-3 py-2"
-          aria-label="Page"
-          value={page?.id ?? 'new'}
-          onChange={(e) => location.assign(path(e.target.value))}
-        >
-          <option value="new">New page</option>
-          {pages.map((p) => (
-            <option key={p.id} value={p.id}>
-              /bio/{p.handle}
-            </option>
-          ))}
-        </select>
+      <div className="flex flex-wrap gap-2 text-sm empty:hidden">
+        {pages.length > 0 && (
+          <NativeSelect
+            className="max-w-full"
+            aria-label="Switch page"
+            value={page?.id ?? 'new'}
+            onChange={(e) => location.assign(path(e.target.value))}
+          >
+            <option value="new">New draft</option>
+            {pages.map((p) => (
+              <option key={p.id} value={p.id}>
+                /bio/{p.handle}
+              </option>
+            ))}
+          </NativeSelect>
+        )}
         {page && (
           <Button variant="outline" asChild>
             <a href={path('new')}>New page</a>
@@ -209,7 +234,7 @@ function Editor() {
       </div>
       <div className="grid min-w-0 items-start gap-8 lg:grid-cols-[minmax(0,1fr)_24rem]">
         <fieldset disabled={busy} className={(preview ? 'hidden ' : 'grid ') + 'min-w-0 gap-5 text-sm lg:grid'}>
-          <div className="grid min-w-0 grid-cols-1 gap-4 rounded-xl border bg-card p-5">
+          <div className="grid min-w-0 grid-cols-1 gap-4 rounded-xl border bg-card p-3 sm:p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-base font-semibold">Profile</h2>
               <span className="flex items-center gap-2 text-muted-foreground">
@@ -217,29 +242,46 @@ function Editor() {
                 {page?.live ? 'Published' : 'Private draft'}
               </span>
             </div>
-            <label className="grid min-w-0 gap-1.5 font-medium">
-              Page address
-              <span className="flex min-w-0 items-center gap-1">
-                <span className="shrink-0 font-normal text-muted-foreground">
-                  <span className="hidden max-w-64 truncate align-bottom sm:inline-block">{base}</span>/bio/
-                </span>
-                <Input
-                  className="min-w-0"
+            <Field>
+              <FieldLabel htmlFor="bio-handle">
+                Page address <span className="text-xs font-normal text-muted-foreground">Required</span>
+              </FieldLabel>
+              <InputGroup>
+                <InputGroupAddon className="url-prefix">
+                  <span className="hidden max-w-56 truncate sm:inline">{base}</span>/bio/
+                </InputGroupAddon>
+                <InputGroupInput
+                  id="bio-handle"
+                  required
+                  aria-describedby="address-hint"
+                  aria-invalid={!!handle && !addressReady}
                   placeholder="your-handle"
                   value={handle}
                   disabled={!!page?.live}
                   maxLength={32}
                   onChange={(e) => rename(e.target.value.trim().toLowerCase())}
                 />
-              </span>
-            </label>
+              </InputGroup>
+              {!addressReady ? (
+                <FieldDescription id="address-hint" aria-live="polite">
+                  {handle
+                    ? 'Use 2–32 letters, numbers, dashes or underscores. Start with a letter or number.'
+                    : 'Enter an address to save or publish.'}
+                </FieldDescription>
+              ) : (
+                <FieldDescription id="address-hint" className="wrap-anywhere sm:hidden">
+                  {base}/bio/{handle}
+                </FieldDescription>
+              )}
+            </Field>
             {page?.live && (
               <div className="flex flex-wrap items-center gap-4 text-primary">
                 <a href={url} target="_blank" rel="noopener" className="flex items-center gap-1">
                   <ExternalLink size={15} />
                   View page
                 </a>
-                <button
+                <Button
+                  variant="ghost"
                   className="flex cursor-pointer items-center gap-1"
                   onClick={async () => {
                     try {
@@ -252,10 +294,14 @@ function Editor() {
                 >
                   <Copy size={15} />
                   Copy URL
-                </button>
-                <button className="ml-auto cursor-pointer text-muted-foreground" onClick={() => submit('unpublish')}>
+                </Button>
+                <Button
+                  variant="ghost"
+                  className="ml-auto cursor-pointer text-muted-foreground"
+                  onClick={() => submit('unpublish')}
+                >
                   Unpublish
-                </button>
+                </Button>
               </div>
             )}
             <label className="grid gap-1.5 font-medium">
@@ -264,7 +310,7 @@ function Editor() {
             </label>
             <label className="grid gap-1.5 font-medium">
               Bio
-              <textarea
+              <Textarea
                 className="rounded-md border bg-background p-2 font-normal"
                 rows={3}
                 placeholder="What do you make or share?"
@@ -284,22 +330,34 @@ function Editor() {
             </label>
             <div className="flex flex-wrap items-center gap-3">
               <span className="font-medium">Theme</span>
-              {(Object.keys(themes) as Bio['theme'][]).map((theme) => (
-                <button
-                  key={theme}
-                  aria-pressed={profile.theme === theme}
-                  className="flex cursor-pointer items-center gap-1.5 rounded-full border py-1 pr-3 pl-1 aria-pressed:border-primary"
-                  onClick={() => patch({ theme, colors: undefined })}
-                >
-                  <span
-                    className="grid size-6 place-items-center rounded-full"
-                    style={{ background: themes[theme][2], color: themes[theme][0] }}
+              <ToggleGroup
+                type="single"
+                className="grid w-full grid-cols-2 sm:flex sm:flex-wrap"
+                aria-label="Profile theme"
+                value={profile.colors ? '' : profile.theme}
+                onValueChange={(theme) => {
+                  if (theme) patch({ theme: theme as Bio['theme'], colors: undefined })
+                }}
+              >
+                {(Object.keys(themes) as Bio['theme'][]).map((theme) => (
+                  <ToggleGroupItem
+                    value={theme}
+                    key={theme}
+                    className="flex h-10 cursor-pointer items-center justify-start gap-2 rounded-full border py-1 pr-3 pl-1 data-[state=on]:border-brand data-[state=on]:bg-brand/10 data-[state=on]:ring-1 data-[state=on]:ring-brand"
                   >
-                    {profile.theme === theme && <Check size={16} />}
-                  </span>
-                  {theme}
-                </button>
-              ))}
+                    <span
+                      className="grid size-6 place-items-center rounded-full"
+                      style={{
+                        background: `linear-gradient(135deg, ${themes[theme][0]} 50%, ${themes[theme][3]} 50%)`,
+                        color: themes[theme][1],
+                      }}
+                    >
+                      {!profile.colors && profile.theme === theme && <Check size={16} />}
+                    </span>
+                    {theme}
+                  </ToggleGroupItem>
+                ))}
+              </ToggleGroup>
             </div>
             {presets.map((t) => (
               <Button variant="outline" key={t.name} onClick={() => patch({ colors: t.colors })}>
@@ -307,18 +365,16 @@ function Editor() {
               </Button>
             ))}
             <label>
-              <input
-                type="checkbox"
+              <Checkbox
                 checked={!!profile.hideBrand}
-                onChange={(e) => patch({ hideBrand: e.target.checked })}
+                onCheckedChange={(checked) => patch({ hideBrand: checked === true })}
               />{' '}
               Hide Linkify branding
             </label>
             <label>
-              <input
-                type="checkbox"
+              <Checkbox
                 checked={!!profile.measure}
-                onChange={(e) => patch({ measure: e.target.checked })}
+                onCheckedChange={(checked) => patch({ measure: checked === true })}
               />{' '}
               Measure visits, clicks and signups
             </label>
@@ -328,9 +384,9 @@ function Editor() {
               <h2 className="text-base font-semibold">Links</h2>
               <div className="flex min-w-0 flex-wrap gap-2">
                 {!!choices.length && (
-                  <select
+                  <NativeSelect
                     aria-label="Add short link"
-                    className="max-w-40 rounded-md border bg-background px-2 py-2"
+                    className="max-w-40"
                     value=""
                     disabled={profile.links.length >= 20}
                     onChange={(e) => {
@@ -346,13 +402,13 @@ function Editor() {
                         /{c.code} {c.title}
                       </option>
                     ))}
-                  </select>
+                  </NativeSelect>
                 )}
                 {!!campaigns.length && (
-                  <select
+                  <NativeSelect
                     aria-label="Add campaign"
                     value=""
-                    className="max-w-40 rounded-md border bg-background px-2 py-2"
+                    className="max-w-40"
                     disabled={profile.links.length >= 20}
                     onChange={(e) => {
                       const c = campaigns.find((v) => v.id === e.target.value)
@@ -367,11 +423,11 @@ function Editor() {
                         {c.name}
                       </option>
                     ))}
-                  </select>
+                  </NativeSelect>
                 )}
-                <select
+                <NativeSelect
                   aria-label="Add block"
-                  className="max-w-36 rounded-md border bg-background p-2"
+                  className="max-w-36"
                   value=""
                   disabled={profile.links.length >= 20}
                   onChange={(e) => add('', '', e.target.value as Block['type'])}
@@ -382,7 +438,7 @@ function Editor() {
                   {blocks.slice(1).map((b) => (
                     <option key={b}>{b}</option>
                   ))}
-                </select>
+                </NativeSelect>
                 <Button size="sm" variant="outline" disabled={profile.links.length >= 20} onClick={() => add()}>
                   <Plus />
                   Add link
@@ -472,9 +528,9 @@ function Editor() {
             </p>
           </div>
           {page && (
-            <button className="w-fit cursor-pointer text-destructive" onClick={() => submit('delete')}>
+            <Button variant="ghost" className="w-fit cursor-pointer text-destructive" onClick={() => submit('delete')}>
               Delete profile
-            </button>
+            </Button>
           )}
         </fieldset>
         <aside

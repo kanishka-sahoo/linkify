@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react'
+import { createContext, useContext, useEffect, useCallback, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Button } from './ui/button'
 import { Input } from './ui/input'
@@ -24,10 +24,14 @@ export function useConfirm() {
   const [value, setValue] = useState('')
   const settle = useRef<(result: string | null) => void>(() => {})
 
+  useEffect(() => () => settle.current(null), [])
   const ask = useCallback((next: Ask) => {
+    settle.current(null)
     setValue('')
     setRequest(next)
-    return new Promise<string | null>((resolve) => { settle.current = resolve })
+    return new Promise<string | null>((resolve) => {
+      settle.current = resolve
+    })
   }, [])
 
   function close(result: string | null) {
@@ -37,13 +41,28 @@ export function useConfirm() {
 
   const field = request?.field
   const dialog = (
-    <Dialog open={Boolean(request)} onOpenChange={(open) => { if (!open) close(null) }}>
-      <DialogContent className="max-w-sm" hideClose>
+    <Dialog
+      open={Boolean(request)}
+      onOpenChange={(open) => {
+        if (!open) close(null)
+      }}
+    >
+      <DialogContent className="max-w-sm" showCloseButton={false}>
         {request && (
-          <form className="grid gap-5" onSubmit={(e) => { e.preventDefault(); close(value) }}>
+          <form
+            className="grid gap-5"
+            onSubmit={(e) => {
+              e.preventDefault()
+              close(value)
+            }}
+          >
             <DialogHeader>
               <DialogTitle className="wrap-anywhere">{request.title}</DialogTitle>
-              {request.description && <DialogDescription>{request.description}</DialogDescription>}
+              {request.description && (
+                <DialogDescription className="whitespace-pre-line wrap-anywhere">
+                  {request.description}
+                </DialogDescription>
+              )}
             </DialogHeader>
             {field && (
               <div className="grid gap-2">
@@ -62,8 +81,18 @@ export function useConfirm() {
               </div>
             )}
             <DialogFooter>
-              <Button type="button" variant="outline" className="max-sm:h-11" onClick={() => close(null)} autoFocus={!field}>Cancel</Button>
-              <Button type="submit" className="max-sm:h-11" variant={request.destructive ? 'destructive' : 'default'}>{request.action}</Button>
+              <Button
+                type="button"
+                variant="outline"
+                className="max-sm:h-11"
+                onClick={() => close(null)}
+                autoFocus={!field}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" className="max-sm:h-11" variant={request.destructive ? 'destructive' : 'default'}>
+                {request.action}
+              </Button>
             </DialogFooter>
           </form>
         )}
@@ -71,4 +100,26 @@ export function useConfirm() {
     </Dialog>
   )
   return [ask, dialog] as const
+}
+
+const DecisionContext = createContext<ReturnType<typeof useConfirm>[0] | null>(null)
+
+export function DecisionProvider({ children }: { children: ReactNode }) {
+  const [ask, dialog] = useConfirm()
+  return (
+    <DecisionContext.Provider value={ask}>
+      {children}
+      {dialog}
+    </DecisionContext.Provider>
+  )
+}
+
+export function useDecision() {
+  const ask = useContext(DecisionContext)
+  if (!ask) throw Error('DecisionProvider is missing')
+  return {
+    ask,
+    decide: async (action: string, destructive: boolean, description: ReactNode) =>
+      (await ask({ title: action, description, action, destructive })) !== null,
+  }
 }

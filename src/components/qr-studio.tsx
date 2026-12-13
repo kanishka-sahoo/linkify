@@ -1,3 +1,8 @@
+import { Segmented } from './ui/segmented'
+import { useDecision } from '~/components/confirm-dialog'
+import { Checkbox } from '~/components/ui/checkbox'
+import { Textarea } from '~/components/ui/textarea'
+import { NativeSelect } from '~/components/ui/native-select'
 import { nanoid } from 'nanoid'
 import { useEffect, useRef, useState, useMemo } from 'react'
 import { QrCode, Download, MapPin, Layers, Check } from 'lucide-react'
@@ -48,7 +53,7 @@ function Styles({ style, set }: { style: Design; set: (s: Design) => void }) {
           Ink
         </label>
         <label className={row}>
-          <input type="checkbox" checked={style.gradient} onChange={(e) => patch({ gradient: e.target.checked })} />
+          <Checkbox checked={style.gradient} onCheckedChange={(checked) => patch({ gradient: checked === true })} />
           Gradient
         </label>
         {style.gradient && (
@@ -61,7 +66,7 @@ function Styles({ style, set }: { style: Design; set: (s: Design) => void }) {
           />
         )}
         <label className={row}>
-          <input type="checkbox" checked={style.frame} onChange={(e) => patch({ frame: e.target.checked })} />
+          <Checkbox checked={style.frame} onCheckedChange={(checked) => patch({ frame: checked === true })} />
           Frame
         </label>
       </div>
@@ -211,7 +216,7 @@ function Batch({ style, org }: { style: Design; org: string }) {
           }
         }}
       />
-      <textarea
+      <Textarea
         className={field}
         disabled={running}
         rows={5}
@@ -253,6 +258,7 @@ export default function QRStudio({
   base: string
   initial: string
 }) {
+  const { decide } = useDecision()
   const [data, setData] = useState<Data>()
   const [error, setError] = useState('')
   const [tab, choose] = useState('Create')
@@ -400,19 +406,12 @@ export default function QRStudio({
             Preview ↓
           </Button>
         )}
-        <div className={row}>
-          {['Create', 'Batch', 'Inventory'].map((label) => (
-            <Button
-              key={label}
-              size="sm"
-              aria-pressed={tab === label}
-              variant={tab === label ? 'default' : 'outline'}
-              onClick={() => choose(label)}
-            >
-              {label}
-            </Button>
-          ))}
-        </div>
+        <Segmented
+          label="Studio view"
+          value={tab}
+          onChange={choose}
+          options={['Create', 'Batch', 'Inventory'].map((value) => ({ value, label: value }))}
+        />
       </div>
       {tab === 'Inventory' ? (
         <section className="grid min-w-0 grid-cols-1 gap-4">
@@ -475,9 +474,12 @@ export default function QRStudio({
                     <Button
                       size="sm"
                       variant="outline"
-                      onClick={() =>
-                        confirm('Retire this placement? Its QR URL will stop working.') &&
-                        run('studioRetire', { link: p.linkId, resource: p.id }, () => print(undefined))
+                      onClick={async () =>
+                        (await decide(
+                          'Retire placement',
+                          true,
+                          'Retire this placement? Its QR URL will stop working.',
+                        )) && run('studioRetire', { link: p.linkId, resource: p.id }, () => print(undefined))
                       }
                     >
                       Retire
@@ -501,8 +503,8 @@ export default function QRStudio({
               <section className="grid min-w-0 grid-cols-1 gap-3">
                 <label className="grid gap-1 font-medium">
                   Content
-                  <select
-                    className={field}
+                  <NativeSelect
+                    className="w-full"
                     value={kind}
                     onChange={(e) => {
                       mode(e.target.value as Kind | 'Dynamic')
@@ -516,7 +518,7 @@ export default function QRStudio({
                         Static · {k}
                       </option>
                     ))}
-                  </select>
+                  </NativeSelect>
                 </label>
                 {kind === 'Dynamic' ? (
                   placement ? (
@@ -530,9 +532,9 @@ export default function QRStudio({
                     </div>
                   ) : (
                     <>
-                      <select
+                      <NativeSelect
                         aria-label="Short link"
-                        className={field}
+                        className="w-full"
                         value={link}
                         onChange={(e) => select(e.target.value)}
                       >
@@ -542,7 +544,7 @@ export default function QRStudio({
                             /{t.code} {t.title}
                           </option>
                         ))}
-                      </select>
+                      </NativeSelect>
                       <details>
                         <summary className="cursor-pointer text-primary">Find another link</summary>
                         <form
@@ -600,9 +602,9 @@ export default function QRStudio({
                 <Layers size={17} />
                 Design
               </h3>
-              <select
+              <NativeSelect
                 aria-label="Saved designs"
-                className={field}
+                className="w-full"
                 value={design}
                 onChange={(e) => load(e.target.value)}
               >
@@ -612,7 +614,7 @@ export default function QRStudio({
                     {d.name}
                   </option>
                 ))}
-              </select>
+              </NativeSelect>
               {presets.map((p) => (
                 <Button
                   variant="outline"
@@ -660,8 +662,8 @@ export default function QRStudio({
                 {selected?.userId === user && (
                   <Button
                     variant="outline"
-                    onClick={() =>
-                      confirm('Delete this design? Printed codes stay active.') &&
+                    onClick={async () =>
+                      (await decide('Delete design', true, 'Delete this design? Printed codes stay active.')) &&
                       run('studioDelete', { resource: design, revision: String(selected.revision) }, () => load(''))
                     }
                   >

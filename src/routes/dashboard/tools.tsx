@@ -1,6 +1,17 @@
+import { PageHeader } from '~/components/page-header'
+import { DashboardSkeleton } from '~/components/route-status'
+import { Badge } from '~/components/ui/badge'
+import { Alert, AlertDescription } from '~/components/ui/alert'
+import { Empty, EmptyTitle } from '~/components/ui/empty'
+import { InputGroup, InputGroupInput, InputGroupAddon } from '~/components/ui/input-group'
+import { useDecision } from '~/components/confirm-dialog'
+import { Checkbox } from '~/components/ui/checkbox'
+import { Textarea } from '~/components/ui/textarea'
+import { NativeSelect } from '~/components/ui/native-select'
 import { createFileRoute, redirect } from '@tanstack/react-router'
 import { useEffect, useState, type FormEvent } from 'react'
 import {
+  Search,
   ChevronRight,
   SlidersHorizontal,
   GitBranch,
@@ -42,7 +53,7 @@ const tools = [
   ['health', 'Link health', 'Review dependencies, duplicates and outages.', HeartPulse],
   ['workflow', 'Workflows', 'Automate notifications and change proposals.', Workflow],
   ['site', 'Website analytics', 'Count consented visits and custom events.', Globe],
-  ['plugins', 'Themes & templates', 'Install colours and QR designs.', Palette],
+  ['plugins', 'Themes & templates', 'Install colors and QR designs.', Palette],
   ['apps', 'Connected apps', 'Save links from your browser and mobile apps.', Plug],
 ] as const
 const box = 'grid min-w-0 grid-cols-1 content-start gap-4 rounded-xl border bg-card p-5 shadow-sm'
@@ -89,6 +100,7 @@ export const Route = createFileRoute('/dashboard/tools')({
   component: Tools,
 })
 function Tools() {
+  const { decide } = useDecision()
   const { org, tool } = Route.useSearch()
   const [data, set] = useState<Data>(),
     [error, warn] = useState('')
@@ -96,6 +108,7 @@ function Tools() {
     [sample, input] = useState(''),
     [type, choose] = useState('none'),
     [link, pick] = useState('')
+  const [term, setTerm] = useState('')
   const [signature, sign] = useState('')
   const [def, change] = useState(JSON.stringify(catalog[0], null, 2))
   const [busy, working] = useState(false)
@@ -107,7 +120,23 @@ function Tools() {
     void load()
   }, [org])
   const path = (tool = '') => '/dashboard/tools?' + new URLSearchParams({ org, tool })
-  if (!data) return <p>{error || 'Loading tools…'}</p>
+  if (!data)
+    return error ? (
+      <Alert variant="destructive">
+        <AlertDescription>{error}</AlertDescription>
+        <Button
+          variant="outline"
+          onClick={() => {
+            warn('')
+            void load()
+          }}
+        >
+          Try again
+        </Button>
+      </Alert>
+    ) : (
+      <DashboardSkeleton />
+    )
   const available = tools.filter(([key]) =>
     key === 'share'
       ? !org && data.sharing
@@ -126,16 +155,43 @@ function Tools() {
     qr: workspace + '&studio=',
   }
   const selected = available.find(([key]) => key === tool && !Object.hasOwn(destinations, key))
+  const results = available.filter(([, title, description]) =>
+    (title + ' ' + description).toLowerCase().includes(term.trim().toLowerCase()),
+  )
   if (!selected)
     return (
       <section className="grid gap-6">
-        <h1 className="text-3xl font-semibold tracking-tight">Tools</h1>
-        <div className="grid items-start gap-x-8 gap-y-6 md:grid-cols-2">
+        <PageHeader
+          title="Tools"
+          actions={
+            <InputGroup className="sm:w-72">
+              <InputGroupAddon>
+                <Search aria-hidden />
+              </InputGroupAddon>
+              <InputGroupInput
+                type="search"
+                aria-label="Find a tool"
+                placeholder="Find a tool"
+                value={term}
+                onChange={(e) => setTerm(e.target.value)}
+              />
+            </InputGroup>
+          }
+        />
+        {!results.length && (
+          <Empty>
+            <EmptyTitle>No tools match your search</EmptyTitle>
+            <Button variant="outline" onClick={() => setTerm('')}>
+              Clear search
+            </Button>
+          </Empty>
+        )}
+        <div className="gap-8 md:columns-2">
           {groups.map(([group, keys]) => {
-            const entries = keys.flatMap((key) => available.filter(([id]) => id === key))
+            const entries = keys.flatMap((key) => results.filter(([id]) => id === key))
             if (!entries.length) return null
             return (
-              <section key={group} className="min-w-0">
+              <section key={group} data-category={group} className="mb-6 min-w-0 break-inside-avoid">
                 <h2 className="mb-2 font-semibold">{group}</h2>
                 <div className="divide-y overflow-hidden rounded-xl border bg-card">
                   {entries.map(([key, title, desc, Icon]) => {
@@ -146,20 +202,24 @@ function Tools() {
                       <a
                         key={key}
                         href={destinations[key] ?? path(key)}
-                        className="group flex items-center gap-3 p-4 hover:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
+                        className="group flex items-center gap-3 p-4 transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
                       >
-                        <Icon className="size-5 shrink-0 text-primary" aria-hidden />
+                        <span className="tool-icon grid size-10 shrink-0 place-items-center rounded-lg">
+                          <Icon className="size-5" aria-hidden />
+                        </span>
                         <div className="min-w-0">
                           <h3 className="text-sm font-semibold">
                             {title}
                             {count > 0 && (
-                              <span className="ml-2 text-xs font-normal text-muted-foreground">{count}</span>
+                              <Badge variant="secondary" className="ml-2">
+                                {count}
+                              </Badge>
                             )}
                           </h3>
                           <p className={muted}>{desc}</p>
                         </div>
                         <ChevronRight
-                          className="ml-auto size-4 shrink-0 text-muted-foreground group-hover:text-primary"
+                          className="ml-auto size-4 shrink-0 text-muted-foreground transition-transform group-hover:text-primary motion-safe:group-hover:translate-x-1"
                           aria-hidden
                         />
                       </a>
@@ -220,10 +280,10 @@ function Tools() {
   const target = (
     <label>
       Managed link
-      <select required className={field} name="link" value={link} onChange={(e) => pick(e.target.value)}>
+      <NativeSelect required className="w-full" name="link" value={link} onChange={(e) => pick(e.target.value)}>
         <option value="">Choose a link</option>
         {options}
-      </select>
+      </NativeSelect>
     </label>
   )
   const list = data.assets.filter((a) => (tool === 'plugins' ? ['theme', 'qr'].includes(a.kind) : a.kind === tool))
@@ -296,8 +356,14 @@ function Tools() {
                   ) : (
                     <Button
                       variant="outline"
-                      onClick={() => {
-                        if (confirm('Publish impressions, visits and conversions for seven days?'))
+                      onClick={async () => {
+                        if (
+                          await decide(
+                            'Publish report',
+                            false,
+                            'Publish impressions, visits and conversions for seven days?',
+                          )
+                        )
                           void run('publish', { id: a.id })
                       }}
                     >
@@ -328,8 +394,14 @@ function Tools() {
                   <Button
                     variant="outline"
                     disabled={busy}
-                    onClick={() => {
-                      if (confirm('Send this site ID and event totals to ' + data.connector + ' once?'))
+                    onClick={async () => {
+                      if (
+                        await decide(
+                          'Send totals',
+                          false,
+                          'Send this site ID and event totals to ' + data.connector + ' once?',
+                        )
+                      )
                         void run('exportSite', { id: a.id, host: data.connector })
                     }}
                   >
@@ -383,8 +455,9 @@ function Tools() {
             <Button
               disabled={busy}
               variant="ghost"
-              onClick={() => {
-                if (confirm('Delete this item and its recorded events?')) void run('delete', { id: a.id })
+              onClick={async () => {
+                if (await decide('Delete item', true, 'Delete this item and its recorded events?'))
+                  void run('delete', { id: a.id })
               }}
             >
               Delete
@@ -503,22 +576,27 @@ function Tools() {
                   <>
                     <label>
                       Team
-                      <select className={field} name="team">
+                      <NativeSelect className="w-full" name="team">
                         <option value="">Workspace default</option>
                         {data.teams.map((t) => (
                           <option key={t.id} value={t.id}>
                             {t.name}
                           </option>
                         ))}
-                      </select>
+                      </NativeSelect>
                     </label>
                     <label>
                       Append a path segment
-                      <select className={field} name="type" value={type} onChange={(e) => choose(e.target.value)}>
+                      <NativeSelect
+                        className="w-full"
+                        name="type"
+                        value={type}
+                        onChange={(e) => choose(e.target.value)}
+                      >
                         <option>none</option>
                         <option>number</option>
                         <option>slug</option>
-                      </select>
+                      </NativeSelect>
                     </label>
                     {type !== 'none' && (
                       <>
@@ -571,10 +649,10 @@ function Tools() {
                     </label>
                     <label>
                       After expiry
-                      <select className={field} name="end">
+                      <NativeSelect className="w-full" name="end">
                         <option value="">Close campaign</option>
                         {options}
-                      </select>
+                      </NativeSelect>
                     </label>
                     <label>
                       Goal
@@ -582,10 +660,10 @@ function Tools() {
                     </label>
                     <label>
                       Variant B
-                      <select className={field} name="variant">
+                      <NativeSelect className="w-full" name="variant">
                         <option value="">No experiment</option>
                         {options}
-                      </select>
+                      </NativeSelect>
                     </label>
                     <div className="grid grid-cols-2 gap-3">
                       <label>
@@ -625,7 +703,9 @@ function Tools() {
                     {catalog
                       .filter((p) => p.name.toLowerCase().includes(query.toLowerCase()))
                       .map((p) => (
-                        <button
+                        <Button
+                          variant="outline"
+                          size="content"
                           type="button"
                           className={line + ' rounded-lg border p-3'}
                           key={p.name}
@@ -641,7 +721,7 @@ function Tools() {
                           <span className={muted}>
                             Linkify · {p.kind} · v{p.version}
                           </span>
-                        </button>
+                        </Button>
                       ))}
                     {data.community
                       .filter((p) => p.design.name.toLowerCase().includes(query.toLowerCase()))
@@ -668,7 +748,7 @@ function Tools() {
                       ))}
                     <label>
                       Package manifest · {signature ? 'Verified publisher' : 'Local design'}
-                      <textarea
+                      <Textarea
                         className={field + ' font-mono'}
                         rows={10}
                         value={def}
@@ -679,8 +759,8 @@ function Tools() {
                       />
                     </label>
                     <label>
-                      <input required name="allow" type="checkbox" /> Allow this design in this workspace. A newer
-                      version replaces the installed preset.
+                      <Checkbox required name="allow" /> Allow this design in this workspace. A newer version replaces
+                      the installed preset.
                     </label>
                   </>
                 )}
@@ -776,11 +856,16 @@ function Stats({ a, org }: { a: Row; org: string }) {
           selected.
         </p>
       )}
-      <select aria-label="Group events" value={dimension} onChange={(e) => group(e.target.value)} className={field}>
+      <NativeSelect
+        aria-label="Group events"
+        value={dimension}
+        onChange={(e) => group(e.target.value)}
+        className="w-full"
+      >
         {(campaign ? ['source', 'variant', 'day'] : ['source', 'event', 'device', 'country', 'day']).map((v) => (
           <option key={v}>{v}</option>
         ))}
-      </select>
+      </NativeSelect>
       {Object.entries(by)
         .slice(0, 12)
         .map(([k, v]) => (
@@ -821,22 +906,22 @@ function Stats({ a, org }: { a: Row; org: string }) {
             }}
           >
             <Input name="eventId" placeholder="Unique event ID" required />
-            <select className={field} name="kind">
+            <NativeSelect className="w-full" name="kind">
               <option>conversion</option>
               <option>impression</option>
-            </select>
-            <select name="source" aria-label="Channel" className={field}>
+            </NativeSelect>
+            <NativeSelect name="source" aria-label="Channel" className="w-full">
               <option value="">{a.config.source}</option>
               <option>qr</option>
               <option>bio</option>
-            </select>
-            <select name="variant" className={field}>
+            </NativeSelect>
+            <NativeSelect name="variant" className="w-full">
               <option>A</option>
               {a.config.variant && <option>B</option>}
-            </select>
+            </NativeSelect>
             <Input name="revenue" type="number" step=".01" placeholder="Revenue" />
             <label>
-              <input name="consent" type="checkbox" value="yes" required /> Consent confirmed
+              <Checkbox name="consent" value="yes" required /> Consent confirmed
             </label>
             <Button>Record event</Button>
           </form>
@@ -846,6 +931,7 @@ function Stats({ a, org }: { a: Row; org: string }) {
   )
 }
 function Health({ org, data, run }: { org: string; data: Data; run: (action: string, d: Row) => Promise<boolean> }) {
+  const { ask } = useDecision()
   const [days, change] = useState(180),
     [list, set] = useState<Row[]>([]),
     [all, show] = useState(false)
@@ -863,7 +949,7 @@ function Health({ org, data, run }: { org: string; data: Data; run: (action: str
           <Input type="number" min="1" max="3650" value={days} onChange={(e) => change(Number(e.target.value))} />
         </label>
         <label>
-          <input type="checkbox" checked={all} onChange={(e) => show(e.target.checked)} /> Include reviewed and healthy
+          <Checkbox checked={all} onCheckedChange={(checked) => show(checked === true)} /> Include reviewed and healthy
           links
         </label>
       </div>
@@ -903,8 +989,12 @@ function Health({ org, data, run }: { org: string; data: Data; run: (action: str
               ) : (
                 <Button
                   variant="outline"
-                  onClick={() => {
-                    const name = prompt('Reason for dismissal')
+                  onClick={async () => {
+                    const name = await ask({
+                      title: 'Dismiss health issue',
+                      action: 'Dismiss',
+                      field: { label: 'Reason for dismissal', required: true },
+                    })
                     if (name) void run('create', { kind: 'dismiss', name, link: l.id })
                   }}
                 >
@@ -936,9 +1026,9 @@ function Builder({ dry }: { dry: (definition: string) => unknown }) {
   return (
     <>
       <input type="hidden" name="definition" value={json} />
-      <select
+      <NativeSelect
         aria-label="Recipe"
-        className={field}
+        className="w-full"
         value=""
         onChange={(e) => {
           const [, trigger, threshold, effect] = recipes[Number(e.target.value)]
@@ -953,7 +1043,7 @@ function Builder({ dry }: { dry: (definition: string) => unknown }) {
             {name}
           </option>
         ))}
-      </select>
+      </NativeSelect>
       <div className={line}>
         <Button type="button" variant="outline" onClick={() => view(!canvas)}>
           {canvas ? 'List editor' : 'Visual editor'}
@@ -965,11 +1055,11 @@ function Builder({ dry }: { dry: (definition: string) => unknown }) {
       <div className={canvas ? 'grid grid-cols-1 gap-3 rounded-xl bg-muted p-4' : 'grid grid-cols-1 gap-3'}>
         <label>
           Trigger
-          <select value={w.trigger} onChange={(e) => patch({ trigger: e.target.value })} className={field}>
+          <NativeSelect value={w.trigger} onChange={(e) => patch({ trigger: e.target.value })} className="w-full">
             {['clicks', 'failure', 'expiry', 'spike', 'departure', 'ended', 'inactive'].map((k) => (
               <option key={k}>{k}</option>
             ))}
-          </select>
+          </NativeSelect>
         </label>
         <label>
           Threshold · count or days
@@ -983,11 +1073,11 @@ function Builder({ dry }: { dry: (definition: string) => unknown }) {
         </label>
         <label>
           Link status
-          <select className={field} value={w.condition} onChange={(e) => patch({ condition: e.target.value })}>
+          <NativeSelect className="w-full" value={w.condition} onChange={(e) => patch({ condition: e.target.value })}>
             {states.map((k) => (
               <option key={k}>{k}</option>
             ))}
-          </select>
+          </NativeSelect>
         </label>
         {w.steps.map((s: Row, i: number) => {
           const update = (d: Row) =>
@@ -1028,22 +1118,22 @@ function Builder({ dry }: { dry: (definition: string) => unknown }) {
                 </div>
                 <label>
                   Run when
-                  <select className={field} value={s.when} onChange={(e) => update({ when: e.target.value })}>
+                  <NativeSelect className="w-full" value={s.when} onChange={(e) => update({ when: e.target.value })}>
                     {states.map((k) => (
                       <option key={k}>{k}</option>
                     ))}
-                  </select>
+                  </NativeSelect>
                 </label>
-                <select
+                <NativeSelect
                   aria-label="Action"
-                  className={field}
+                  className="w-full"
                   value={s.effect}
                   onChange={(e) => update({ effect: e.target.value })}
                 >
                   {['notify', 'webhook', 'propose', 'reassign'].map((k) => (
                     <option key={k}>{k}</option>
                   ))}
-                </select>
+                </NativeSelect>
                 {s.effect === 'propose' && (
                   <Input
                     placeholder="Proposed destination"
@@ -1090,7 +1180,7 @@ function Builder({ dry }: { dry: (definition: string) => unknown }) {
       </p>
       <details>
         <summary>Import or export JSON</summary>
-        <textarea
+        <Textarea
           className={field + ' font-mono'}
           rows={8}
           value={raw || json}
