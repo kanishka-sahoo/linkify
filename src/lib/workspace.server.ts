@@ -6,6 +6,7 @@ import { auditEvent } from './audit'
 import { hitLimit } from './ratelimit'
 import { sha256 } from './keys'
 import {
+  workspacePreferences,
   changeSets,
   customRoles,
   linkGrants,
@@ -45,9 +46,18 @@ type Membership = {
   id: string
   name: string
   role: string
+  hierarchy: boolean
+  multiple: boolean
+  identity: boolean
   directory: boolean
   integrations: boolean
   analytics: boolean
+}
+async function canCreate() {
+  return (
+    process.env.LINKIFY_ORGANIZATIONS !== 'off' &&
+    (await rows(sql`select creation from instance_options where id=1`))[0]?.creation !== false
+  )
 }
 async function workspaces(uid: string) {
   return rows<Membership>(sql`select o.*,m.role from organizations o join active_members m on o.id=m.organization_id
@@ -139,7 +149,7 @@ export async function workspaceData(actor: Identity, d: Input) {
           ? sql`l.organization_id=${org} and (l.steward_id=${uid} or l.team_id in (select team_id from my_teams)
               or l.id in (select link_id from shared) or (l.listed and ${!!current?.directory} and ${!!full} and l.audience in ('members','public')))
           and (r.permissions && array['view','stats','log'] or
-        ('open'=any(r.permissions) and ((l.listed and ${!!current?.directory} and ${!!full}) or l.id in (select link_id from shared where permission='open' or permission like 'role:%'))))`
+        ('open'=any(r.permissions) and ((l.listed and ${!!current?.directory} and ${!!full}) or l.team_id in (select team_id from my_teams) or l.id in (select link_id from shared where permission='open' or permission like 'role:%'))))`
           : sql`l.user_id=${uid}`
       }
       and l.code>${d.after || ''} and (${!d.q} or l.code ilike ${'%' + (d.q || '') + '%'} or l.title ilike ${'%' + (d.q || '') + '%'} or exists(select from teams t where t.id=l.team_id and t.organization_id=l.organization_id and t.name ilike ${'%' + (d.q || '') + '%'}))
@@ -165,7 +175,32 @@ export async function workspaceData(actor: Identity, d: Input) {
     select u.id,u.name,max(i.expires_at) expires from invitations i join "user" u on u.id=i.user_id
     where i.organization_id=${org} and i.expires_at>now() group by u.id`)
     : []
+  const [preferences] = await db.select().from(workspacePreferences).where(eq(workspacePreferences.userId, uid))
+  const chart =
+    full && current.hierarchy && d.chart === 'on'
+      ? await rows<{ id: string; name: string; parentId: string | null }>(
+          sql`select m.user_id id,u.name,membership.manager_id "parentId" from active_members m join memberships membership using(organization_id,user_id) join "user" u on m.user_id=u.id where m.organization_id=${org} and m.role<>'guest' and u.email not like '%@service.invalid' order by u.name,u.id`,
+        )
+      : []
   const base = {
+    preferences,
+    chart,
+    providers:
+      current?.role === 'owner' && org === process.env.SCIM_ORG_ID
+        ? [
+            process.env.OIDC_ISSUER &&
+              process.env.OIDC_CLIENT_ID &&
+              process.env.OIDC_CLIENT_SECRET &&
+              process.env.OIDC_JWKS_URL &&
+              'OIDC',
+            process.env.SAML_ENTRY_POINT?.startsWith('https://') &&
+              process.env.APP_BASE_URL?.startsWith('https://') &&
+              process.env.SAML_CERT &&
+              process.env.SAML_ISSUER &&
+              'SAML',
+            process.env.SCIM_TOKEN && 'SCIM',
+          ].filter(Boolean)
+        : [],
     roles: org && full ? await db.select().from(customRoles).where(eq(customRoles.organizationId, org)) : [],
     all,
     current,
@@ -175,13 +210,13 @@ export async function workspaceData(actor: Identity, d: Input) {
     inventoryNext: inventory.length > 100 ? inventory[99].code : null,
     members: members.slice(0, 100),
     memberNext: members.length > 100 ? members[99].id : null,
-    groups,
+    groups: groups.map((g) => (current?.hierarchy ? g : { ...g, parentId: null })),
     roster,
     audit,
     list: list.slice(0, 100),
     next: list.length > 100 ? list[99].code : null,
     uid,
-    creation: process.env.LINKIFY_ORGANIZATIONS !== 'off',
+    creation: await canCreate(),
   }
   if (!d.id) return { ...base, detail: null }
   const { link: l, perms } = await rights(context, d.id)
@@ -267,10 +302,22 @@ export async function workspaceCommand(actor: Identity, d: Input, headers: Heade
     })
     return { ok: true, ...extra }
   }
-  if (action === 'createOrg') {
-    ensure(process.env.LINKIFY_ORGANIZATIONS !== 'off')
+  if (action === 'preferences') {
+    const values = { tools: d.tools === 'on', collections: d.collections === 'on' }
+    await db
+      .insert(workspacePreferences)
+      .values({ userId: uid, ...values })
+      .onConflictDoUpdate({ target: workspacePreferences.userId, set: values })
+    return { ok: true }
+  }
+  if (action === 'createOrg' || action === 'startTeam') {
+    ensure(await canCreate(), 'New workspaces are disabled by the instance administrator')
     ensure(actor.twoFactorEnabled, 'Enable two-factor authentication in Settings before creating an organization')
     const id = nanoid()
+    if (action === 'startTeam') {
+      await db.execute(sql`select start_team(${id},${nanoid()},${uid},${required(d.name)})`)
+      return done(id, { org: id }, id)
+    }
     await db.execute(sql`with created as (insert into organizations(id,name) values(${id},${required(d.name)}) returning id)
       insert into memberships(organization_id,user_id,role) select id,${uid},'owner' from created`)
     return done(id, { org: id }, id)
@@ -297,11 +344,68 @@ export async function workspaceCommand(actor: Identity, d: Input, headers: Heade
     return done(org ?? uid, portableConfig(selected, exportFormats.find((f) => f === d.format) ?? 'caddy'))
   }
   if (org && current) {
-    if (action === 'settings') {
+    if (action === 'rename') {
       ensure(current.role === 'owner')
       await db
         .update(organizations)
+        .set({ name: required(d.name) })
+        .where(eq(organizations.id, org))
+      return done(org, { org })
+    }
+    if (action === 'renameTeam') {
+      ensure(isAdmin && current.multiple)
+      const changed = await rows(
+        sql`update teams set name=${required(d.name)} where organization_id=${org} and id=${required(d.team)} returning id`,
+      )
+      ensure(changed.length)
+      return done(d.team)
+    }
+    if (action === 'structure') {
+      ensure(isAdmin && current.hierarchy)
+      const target = required(d.target),
+        parent = d.parent || null
+      ensure(!parent || parent !== target, 'Choose a different parent')
+      ensure(['team', 'person'].includes(d.kind))
+      const changed =
+        d.kind === 'team'
+          ? await rows(
+              sql`update teams set parent_id=${parent} where organization_id=${org} and id=${target} returning id`,
+            )
+          : await rows(sql`update memberships set manager_id=${parent} where organization_id=${org} and user_id=${target}
+          and user_id in (select user_id from active_members where organization_id=${org} and role<>'guest')
+          and (${parent}::text is null or exists(select from active_members where organization_id=${org} and user_id=${parent} and role<>'guest')) returning user_id`)
+      ensure(changed.length, 'Choose active members in this workspace')
+      return done(target)
+    }
+    if (action === 'teamTools') {
+      ensure(current.role !== 'guest')
+      const changed =
+        await rows(sql`update teams set tools=${d.tools === 'on'} where organization_id=${org} and id=${required(d.team)}
+        and (${isAdmin} or exists(select from team_members where team_id=teams.id and organization_id=teams.organization_id and user_id=${uid} and role='lead')) returning id`)
+      ensure(changed.length)
+      return done(d.team)
+    }
+    if (action === 'settings') {
+      ensure(current.role === 'owner')
+      const multiple = d.features === 'on' ? d.multiple === 'on' : current.multiple
+      if (!multiple)
+        ensure(
+          !(await rows(sql`select from teams where organization_id=${org} offset 1 limit 1`)).length,
+          'This workspace already has multiple teams',
+        )
+      const hierarchy = d.features === 'on' ? d.hierarchy === 'on' : current.hierarchy
+      const identity = d.features === 'on' ? d.identity === 'on' : current.identity
+      if (identity && !current.identity)
+        ensure(
+          org === process.env.SCIM_ORG_ID && d.integrations === 'on',
+          'Configure an identity provider and enable integrations first',
+        )
+      await db
+        .update(organizations)
         .set({
+          multiple,
+          hierarchy,
+          identity,
           directory: d.directory === 'on',
           analytics: d.analytics === 'on',
           integrations: d.integrations === 'on',
@@ -345,7 +449,7 @@ export async function workspaceCommand(actor: Identity, d: Input, headers: Heade
       return done(person.id, { token })
     }
     if (action === 'team') {
-      ensure(isAdmin)
+      ensure(isAdmin && current.multiple, 'Enable multiple teams first')
       const id = nanoid()
       await db.insert(teams).values({ id, organizationId: org, name: required(d.name) })
       return done(id)

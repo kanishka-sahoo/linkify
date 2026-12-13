@@ -343,3 +343,39 @@ export const deleteUser = createServerFn({ method: 'POST' })
     })
     return { ok: true, transferred }
   })
+
+export const instanceSummary = createServerFn({ method: 'GET' }).handler(async () => {
+  const actor = await requireAdmin()
+  const { rows } = await db.execute<{
+    id: string
+    name: string
+    members: number
+    teams: number
+    joined: boolean
+    identity: boolean
+  }>(sql`
+    select o.id,o.name,
+      (select count(*)::int from active_members m where m.organization_id=o.id) members,
+      (select count(*)::int from teams where organization_id=o.id) teams,
+      exists(select from active_members m where m.organization_id=o.id and m.user_id=${actor.id}) joined,
+      o.identity and o.integrations and o.id=${process.env.SCIM_ORG_ID ?? ''} as identity
+    from organizations o order by lower(o.name),o.id`)
+  const [policy] = (await db.execute(sql`select creation from instance_options where id=1`)).rows
+  const locked = process.env.LINKIFY_ORGANIZATIONS === 'off'
+  return { organizations: rows, locked, creation: !locked && policy?.creation !== false }
+})
+
+export const setWorkspaceCreation = createServerFn({ method: 'POST' })
+  .validator((v: unknown) => {
+    if (typeof v !== 'boolean') throw Error('Choose a creation policy')
+    return v
+  })
+  .handler(async ({ data }) => {
+    const actor = await requireAdmin()
+    if (process.env.LINKIFY_ORGANIZATIONS === 'off') throw Error('Workspace creation is disabled by the installation')
+    await db.execute(
+      sql`insert into instance_options(id,creation) values(1,${data}) on conflict(id) do update set creation=excluded.creation`,
+    )
+    await auditEvent({ actorUserId: actor.id, action: 'instance.creation', metadata: { enabled: data } })
+    return { ok: true }
+  })

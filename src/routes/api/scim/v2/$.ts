@@ -41,7 +41,7 @@ async function handle({ request }: { request: Request }) {
   const schema = urn + 'schemas:core:2.0:' + (person ? 'User' : 'Group')
   const where = sql`s.organization_id=${org} and s.kind=${kind}`
   try {
-    if (!(await db.execute(sql`select id from organizations where id=${org} and integrations`)).rows.length)
+    if (!(await db.execute(sql`select id from organizations where id=${org} and integrations and identity`)).rows.length)
       return fail(403, 'Integration disabled')
     const filter = url.searchParams.get('filter')
     const match = filter?.match(/^(userName|externalId|displayName) eq "([^"]+)"$/i)

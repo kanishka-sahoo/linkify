@@ -6,7 +6,7 @@ import {
 } from 'lucide-react'
 import { authClient } from '~/lib/auth-client'
 import {
-  createGuest, createUser, deactivateUser, deleteUser, listUsers, reactivateUser, setGuestAccess, setUserRole,
+  instanceSummary, setWorkspaceCreation, createGuest, createUser, deactivateUser, deleteUser, listUsers, reactivateUser, setGuestAccess, setUserRole,
   takeOverLinks,
 } from '~/lib/users'
 import { Button } from '~/components/ui/button'
@@ -31,8 +31,8 @@ export const Route = createFileRoute('/dashboard/users')({
     if (context.user.role !== 'admin') throw redirect({ to: '/dashboard' })
   },
   loader: async () => {
-    const users = await listUsers()
-    return { users }
+    const [users, summary] = await Promise.all([listUsers(), instanceSummary()])
+    return { users, summary }
   },
   component: UsersPage,
 })
@@ -54,6 +54,105 @@ const MATCH: Record<Filter, (u: { role: string; deactivatedAt: unknown; twoFacto
 type UserRow = Awaited<ReturnType<typeof listUsers>>[number]
 
 function UsersPage() {
+  const { summary } = Route.useLoaderData()
+  const [tab, setTab] = useState('Users')
+  const [saving, setSaving] = useState(false)
+  const [filter, search] = useState('')
+  const router = useRouter()
+  const matches = summary.organizations.filter((o) => o.name.toLowerCase().includes(filter.toLowerCase()))
+  return (
+    <div className="grid min-w-0 grid-cols-1 gap-5">
+      <PageHeader
+        title="Instance administration"
+        description="Manage accounts and installation settings across Linkify."
+      />
+      <nav aria-label="Instance administration" className="flex flex-wrap gap-x-4 border-b text-sm font-medium">
+        {['Users', 'Organizations', 'Settings'].map((t) => (
+          <button
+            key={t}
+            aria-pressed={t === tab}
+            onClick={() => setTab(t)}
+            className="cursor-pointer border-b-2 border-transparent py-3 text-muted-foreground aria-pressed:border-primary aria-pressed:text-primary"
+          >
+            {t}
+          </button>
+        ))}
+      </nav>
+      {tab === 'Users' ? (
+        <Accounts />
+      ) : tab === 'Organizations' ? (
+        <section className="grid min-w-0 gap-4">
+          <p className="text-sm text-muted-foreground">
+            Only organizations you belong to can be opened here. Link destinations stay within each workspace.
+          </p>
+          <Input
+            type="search"
+            aria-label="Find organization"
+            placeholder="Find an organization"
+            value={filter}
+            onChange={(e) => search(e.target.value)}
+            className="max-w-sm bg-card"
+          />
+          <ul className="divide-y rounded-xl border bg-card px-4 text-sm">
+            {matches.map((o) => (
+              <li key={o.id} className="flex flex-wrap items-center justify-between gap-3 py-4">
+                <div className="min-w-0">
+                  <strong className="break-all">{o.name}</strong>
+                  <p className="text-muted-foreground">
+                    {o.members} active · {o.teams} {o.teams === 1 ? 'team' : 'teams'}
+                    {o.identity ? ' · Identity enabled' : ''}
+                  </p>
+                </div>
+                {o.joined && (
+                  <a
+                    href={'/dashboard/workspaces?org=' + encodeURIComponent(o.id)}
+                    className="font-medium text-primary"
+                  >
+                    Open workspace
+                  </a>
+                )}
+              </li>
+            ))}
+            {!matches.length && (
+              <li className="py-6">{filter ? 'No matching organizations.' : 'No shared workspaces yet.'}</li>
+            )}
+          </ul>
+        </section>
+      ) : (
+        <section className="flex flex-wrap items-center justify-between gap-4 rounded-xl border bg-card p-5 text-sm">
+          <div className="max-w-xl">
+            <h2 className="font-semibold">New shared workspaces</h2>
+            <p className="mt-1 text-muted-foreground">
+              {summary.locked
+                ? 'Disabled by LINKIFY_ORGANIZATIONS on the server.'
+                : 'Allow users with two-factor authentication to start teams. Existing workspaces and invitations always remain available.'}
+            </p>
+          </div>
+          <Button
+            variant="outline"
+            aria-pressed={summary.creation}
+            disabled={saving || summary.locked}
+            onClick={async () => {
+              setSaving(true)
+              try {
+                await setWorkspaceCreation({ data: !summary.creation })
+                await router.invalidate()
+                toast.success('Creation policy updated')
+              } catch (e) {
+                toast.error((e as Error).message)
+              } finally {
+                setSaving(false)
+              }
+            }}
+          >
+            {summary.creation ? 'Disable creation' : 'Enable creation'}
+          </Button>
+        </section>
+      )}
+    </div>
+  )
+}
+function Accounts() {
   const router = useRouter()
   const { users } = Route.useLoaderData()
   const [myId, setMyId] = useState<string | null>(null)
@@ -175,19 +274,19 @@ function UsersPage() {
 
   return (
     <div className="grid grid-cols-1 gap-6">
-      <PageHeader
-        title="Users"
-        actions={
-          <>
-            <Button variant="outline" className="flex-1 bg-background sm:flex-none" onClick={() => setGuestOpen(true)}>
-              <Eye /> Add guest
-            </Button>
-            <Button className="flex-1 sm:flex-none" onClick={() => setOpen(true)}>
-              <Plus /> Add member
-            </Button>
-          </>
-        }
-      />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <a className="text-sm font-medium text-primary" href="/dashboard?scope=instance">
+          All personal links →
+        </a>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" className="flex-1 bg-background sm:flex-none" onClick={() => setGuestOpen(true)}>
+            <Eye /> Add guest
+          </Button>
+          <Button className="flex-1 sm:flex-none" onClick={() => setOpen(true)}>
+            <Plus /> Add member
+          </Button>
+        </div>
+      </div>
 
       {counts.no2fa > 0 && (
         <button

@@ -89,7 +89,7 @@ function SettingsPage() {
   if (guest) {
     return (
       <div className="mx-auto grid max-w-2xl gap-6">
-        <PageHeader title="Settings" />
+        <PageHeader title="Account settings" />
         <div className="flex items-start gap-3 rounded-xl border bg-card p-5">
           <Eye aria-hidden className="mt-0.5 size-5 shrink-0 text-muted-foreground" />
           <div className="grid gap-1">
@@ -114,7 +114,7 @@ function SettingsPage() {
           <SetupChecklist password={mustChangePassword} twoFactor={twoFactorRequired} />
         </div>
       ) : (
-        <PageHeader title="Settings" />
+        <PageHeader title="Account settings" />
       )}
       {blocked ? (
         <div className="mx-auto grid w-full max-w-xl gap-10">
@@ -130,7 +130,7 @@ function SettingsPage() {
         </div>
       ) : (
       <>
-        <div className="sticky top-[6.1rem] z-30 -mx-4 -mt-4 flex items-center gap-2 border-b bg-muted/95 px-4 py-2 backdrop-blur md:top-14 lg:hidden dark:bg-background/95">
+        <div className="sticky top-14 z-30 -mx-4 -mt-4 flex items-center gap-2 border-b bg-muted/95 px-4 py-2 backdrop-blur md:top-14 lg:hidden dark:bg-background/95">
           <label htmlFor="section-picker" className="text-sm text-muted-foreground">Section</label>
           <Select
             id="section-picker"

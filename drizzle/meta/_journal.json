@@ -120,6 +120,20 @@
       "when": 1797141657651,
       "tag": "0016_retention_windows",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1797144357938,
+      "tag": "0017_workspace_growth",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1797145495881,
+      "tag": "0018_bio_pages",
+      "breakpoints": true
     }
   ]
 }

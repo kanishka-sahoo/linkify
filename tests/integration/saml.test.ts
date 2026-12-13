@@ -104,6 +104,9 @@ test(
     assert.equal((await fetch(app.baseUrl + '/api/workspace?org=org', { headers: { cookie: session } })).status, 200)
     assert.equal((await post()).status, 403)
     assert.equal((await (await login(origin + '/other'))()).status, 403)
+    await query('update organizations set identity=false')
+    assert.equal((await fetch(app.baseUrl+'/api/saml',{redirect:'manual'})).status,404)
+    await query('update organizations set identity=true')
     await query('update memberships set suspended_at=now()')
     assert.equal((await (await login())()).status, 403)
   },

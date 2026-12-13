@@ -33,6 +33,9 @@ async function handle({ request }: { request: Request }) {
     const cause = (e as { cause?: { message?: string; code?: string } }).cause
     if (cause?.code === '23505') return json({ error: 'That code or name is taken' }, 409)
     if (cause?.message?.startsWith('Protected link')) return json({ error: cause.message }, 409)
+    if (cause?.message === 'Invalid reporting relationship')
+      return json({ error: 'This would create a reporting loop or the org chart is disabled.' }, 409)
+    if (cause?.message === 'Enable multiple teams first') return json({ error: cause.message }, 409)
     if (cause?.code === 'P0001') return json({ error: 'Keep at least one active owner' }, 409)
     return json({ error: 'Check the supplied fields and try again' }, 400)
   }

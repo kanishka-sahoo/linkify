@@ -54,7 +54,7 @@ describe('link analytics page', { skip }, () => {
     assert.equal(status, 404)
     assert.match(html, /Link not found/)
     assert.match(html, /Go to your links/)
-    assert.match(html, /Settings/, 'dashboard navigation should still render')
+    assert.match(html, /Switch workspace/, 'workspace navigation should still render')
   })
 
   test("another user's link is indistinguishable from an unknown code", async () => {

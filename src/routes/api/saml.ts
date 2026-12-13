@@ -20,6 +20,8 @@ async function handle({ request }: { request: Request }) {
   } = process.env
   if (!org || !entryPoint || !cert || !issuer || !base?.startsWith('https://') || !entryPoint.startsWith('https://'))
     return new Response('Unavailable', { status: 404 })
+  if (!(await db.execute(sql`select from organizations where id=${org} and identity and integrations`)).rows.length)
+    return new Response('Unavailable', { status: 404 })
   const start = request.method === 'GET'
   if (!(await hitLimit('saml:' + clientIp(request), 30, 60000)).allowed)
     return new Response('Try later', { status: 429 })
@@ -102,7 +104,7 @@ async function handle({ request }: { request: Request }) {
       throw Error()
     const [member] = (
       await db.execute<{ id: string }>(
-        sql`select u.id from scim_identities s join active_members m on m.organization_id=s.organization_id and s.resource_id=m.user_id join "user" u on u.id=m.user_id join organizations o on o.id=m.organization_id where s.organization_id=${org} and o.integrations and s.kind='Users' and s.external_id=${profile.nameID} and u.role='user' and m.role='member'`,
+        sql`select u.id from scim_identities s join active_members m on m.organization_id=s.organization_id and s.resource_id=m.user_id join "user" u on u.id=m.user_id join organizations o on o.id=m.organization_id where s.organization_id=${org} and o.integrations and o.identity and s.kind='Users' and s.external_id=${profile.nameID} and u.role='user' and m.role='member'`,
       )
     ).rows
     if (!member) throw Error()

@@ -52,9 +52,17 @@ import { ClickUsage, StateNote, StatusBadge, displayUrl, linkState, type LinkSta
 import { LocalTime } from '~/components/local-time'
 
 export const Route = createFileRoute('/dashboard/')({
-  loader: async () => {
-    const [links, overview, users] = await Promise.all([listLinks(), getOverview(), listUserDirectory()])
-    return { links, overview, users }
+  validateSearch: (search: Record<string, unknown>): { scope?: string } =>
+    search.scope === 'instance' ? { scope: 'instance' } : {},
+  loaderDeps: ({ search }) => ({ scope: search.scope }),
+  loader: async ({ deps, context }) => {
+    const instance = context.user.role === 'admin' && deps.scope === 'instance'
+    const [links, overview, users] = await Promise.all([
+      listLinks({ data: { instance } }),
+      getOverview({ data: { instance } }),
+      instance ? listUserDirectory() : [],
+    ])
+    return { links, overview, users, instance }
   },
   component: LinksPage,
 })
@@ -105,9 +113,8 @@ function LinksPage() {
   const base = useShortBase()
   const shortUrl = (code: string) => `${base}/${code}`
   const { user } = useRouteContext({ from: '/dashboard' })
-  const isAdmin = user?.role === 'admin'
   const readOnly = user?.role === 'guest'
-  const { links, overview, users } = Route.useLoaderData()
+  const { links, overview, users, instance } = Route.useLoaderData()
   const ownerById = useMemo(() => new Map(users.map((u) => [u.id, u])), [users])
   const [query, setQuery] = useState('')
   const [status, setStatus] = useState<StatusFilter>('all')
@@ -361,11 +368,16 @@ function LinksPage() {
       className={cn(
         'grid grid-cols-1 gap-5',
         (selected.size > 0 || !readOnly) && 'pb-24 md:pb-0',
-        selected.size > 0 && 'md:pb-24'
+        selected.size > 0 && 'md:pb-24',
       )}
     >
+      {instance && (
+        <a href="/dashboard/users" className="text-sm font-medium text-primary">
+          ← Instance administration
+        </a>
+      )}
       <PageHeader
-        title="Links"
+        title={instance ? 'All personal links' : readOnly ? 'Shared links' : 'Links'}
         className="flex-row items-center justify-between sm:items-center"
         actions={
           <>
@@ -397,29 +409,40 @@ function LinksPage() {
           {!selected.size && <FloatingNewLink onNew={() => openEditor(null)} />}
         </div>
       )}
-      {links.length > 0 && (<>
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-muted-foreground">
-        <span className="hidden md:block">
-          {activeCount} of {links.length} links active
-        </span>
-        <div className="flex items-center gap-3 md:ml-auto max-md:w-full">
-          <span>Last 30 days</span>
-          <Sparkline values={overview.daily} className="w-28 translate-y-0.5" />
-        </div>
-        <div className="flex w-full flex-wrap gap-x-3 gap-y-1 text-[13px] sm:gap-x-4 sm:text-sm md:w-auto">
-          <span>
-            <b className="text-base font-semibold tabular-nums text-foreground">{overview.clicks30d.toLocaleString('en-US')}</b> {overview.clicks30d === 1 ? 'click' : 'clicks'}
-          </span>
-          <span>
-            <b className="text-base font-semibold tabular-nums text-foreground">{overview.unique30d.toLocaleString('en-US')}</b> unique
-            <span className="hidden min-[410px]:inline"> visitors</span>
-          </span>
-          <span className="tabular-nums">
-            <b className="text-base font-semibold tabular-nums text-foreground">{overview.bots30d.toLocaleString('en-US')}</b> {overview.bots30d === 1 ? 'bot click' : 'bot clicks'}
-          </span>
-        </div>
-      </div>
-      </>)}
+      {links.length > 0 && (
+        <>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-muted-foreground">
+            <span className="hidden md:block">
+              {activeCount} of {links.length} links active
+            </span>
+            <div className="flex items-center gap-3 md:ml-auto max-md:w-full">
+              <span>Last 30 days</span>
+              <Sparkline values={overview.daily} className="w-28 translate-y-0.5" />
+            </div>
+            <div className="flex w-full flex-wrap gap-x-3 gap-y-1 text-[13px] sm:gap-x-4 sm:text-sm md:w-auto">
+              <span>
+                <b className="text-base font-semibold tabular-nums text-foreground">
+                  {overview.clicks30d.toLocaleString('en-US')}
+                </b>{' '}
+                {overview.clicks30d === 1 ? 'click' : 'clicks'}
+              </span>
+              <span>
+                <b className="text-base font-semibold tabular-nums text-foreground">
+                  {overview.unique30d.toLocaleString('en-US')}
+                </b>{' '}
+                unique
+                <span className="hidden min-[410px]:inline"> visitors</span>
+              </span>
+              <span className="tabular-nums">
+                <b className="text-base font-semibold tabular-nums text-foreground">
+                  {overview.bots30d.toLocaleString('en-US')}
+                </b>{' '}
+                {overview.bots30d === 1 ? 'bot click' : 'bot clicks'}
+              </span>
+            </div>
+          </div>
+        </>
+      )}
       <section aria-label="Links" className="grid grid-cols-1 gap-2">
         <div className={cn('flex items-center gap-2', links.length === 0 && 'hidden')}>
           <div className="relative min-w-0 flex-1 md:max-w-sm md:mr-auto">
@@ -494,7 +517,7 @@ function LinksPage() {
           className={cn(
             (!filtersActive || links.length === 0) && 'md:hidden',
             links.length === 0 && 'hidden',
-            'flex flex-wrap min-h-8 items-center justify-between gap-3 text-sm text-muted-foreground'
+            'flex flex-wrap min-h-8 items-center justify-between gap-3 text-sm text-muted-foreground',
           )}
         >
           <label className="flex items-center gap-2 md:hidden">
@@ -533,7 +556,7 @@ function LinksPage() {
                   sortKey={sortKey}
                   sortAsc={sortAsc}
                   onSort={toggleSort}
-                  ownerOf={isAdmin ? ownerOf : undefined}
+                  ownerOf={instance ? ownerOf : undefined}
                   actions={actions}
                 />
               )}
@@ -546,7 +569,7 @@ function LinksPage() {
                       selected={selected.has(link.id)}
                       onToggle={() => toggleOne(link.id)}
                       actions={actions}
-                      owner={isAdmin ? ownerOf(link)?.name : undefined}
+                      owner={instance ? ownerOf(link)?.name : undefined}
                     />
                   ))}
                 </ul>
@@ -574,14 +597,19 @@ function LinksPage() {
       )}
 
       {readOnly ? (
-        <LinkDetailsSheet link={detailsLink} ownerOf={ownerOf} onClose={() => setDetailsId(null)} onShowQr={actions.qr} />
+        <LinkDetailsSheet
+          link={detailsLink}
+          ownerOf={ownerOf}
+          onClose={() => setDetailsId(null)}
+          onShowQr={actions.qr}
+        />
       ) : (
         <LinkEditorSheet
           open={editorOpen}
           onOpenChange={setEditorOpen}
           link={editing}
           duplicate={duplicating}
-          owner={editing && isAdmin ? ownerOf(editing) : undefined}
+          owner={editing && instance ? ownerOf(editing) : undefined}
           initialUrl={editing ? '' : draft}
           onSaved={(saved) => {
             if (!editing || duplicating) {
@@ -601,7 +629,7 @@ function LinksPage() {
         onOpenChange={setBulkEditOpen}
         ids={[...selected]}
         users={users}
-        isAdmin={isAdmin}
+        isAdmin={instance}
         onSaved={refresh}
       />
       {!readOnly && deleting && (

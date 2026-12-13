@@ -120,6 +120,9 @@ describe('Operations', { skip }, () => {
       assert.equal(r.status, status, JSON.stringify(data))
       return data
     }
+    await query('update organizations set identity=false')
+    await scim('Users','POST',{externalId:'unique',userName:'new@example.org'},403)
+    await query('update organizations set identity=true')
     const person = await scim('Users', 'POST', { externalId: 'unique', userName: 'new@example.org' }, 201)
     const group = await scim('Groups', 'POST', { displayName: 'Sales', members: [{ value: person.id }] }, 201)
     assert.equal(group.members[0].value, person.id)

@@ -71,16 +71,20 @@ function parseIds(input: unknown) {
   return value.ids as string[]
 }
 
-export const listLinks = createServerFn({ method: 'GET' }).handler(async () => {
-  const user = await requireUser()
-  const owned = personalLinks(user, 'view')
-  const rows = await db
-    .select()
-    .from(links)
-    .where(owned)
-    .orderBy(desc(links.createdAt))
-  return rows.map(safeLink)
-})
+function dashboardScope(input: unknown) {
+  return !!input && typeof input === 'object' && 'instance' in input && input.instance === true
+}
+export const listLinks = createServerFn({ method: 'GET' })
+  .validator(dashboardScope)
+  .handler(async ({ data }) => {
+    const user = await requireUser()
+    const owned = and(
+      personalLinks(user, 'view'),
+      user.role === 'admin' && !data ? eq(links.userId, user.id) : undefined,
+    )
+    const rows = await db.select().from(links).where(owned).orderBy(desc(links.createdAt))
+    return rows.map(safeLink)
+  })
 
 export const createLink = createServerFn({ method: 'POST' })
   .validator((input: unknown) => parseLinkInput(input))
@@ -482,30 +486,47 @@ export const getClickLog = createServerFn({ method: 'GET' })
     return isGuest(user) ? { ...page, clicks: page.clicks.map(withoutPersonalData) } : page
   })
 
-export const getOverview = createServerFn({ method: 'GET' }).handler(async () => {
-  const owned = personalLinks(await requireUser(), 'stats')
-  const start = seriesStart(30).toISOString().slice(0, 10)
-  // Group once across visible links. Never issue one query per row.
-  const { rows } = await db.execute<{ id: string | null, bucket: number, count: number, bots: number, visitors: number }>(sql`
+export const getOverview = createServerFn({ method: 'GET' })
+  .validator(dashboardScope)
+  .handler(async ({ data }) => {
+    const user = await requireUser()
+    const owned = and(
+      personalLinks(user, 'stats'),
+      user.role === 'admin' && !data ? eq(links.userId, user.id) : undefined,
+    )
+    const start = seriesStart(30).toISOString().slice(0, 10)
+    // Group once across visible links. Never issue one query per row.
+    const { rows } = await db.execute<{
+      id: string | null
+      bucket: number
+      count: number
+      bots: number
+      visitors: number
+    }>(sql`
     select ${clicks.linkId} as id, ${clicks.timestamp}::date - ${start}::date as bucket,
       count(*)::int as count, count(*) filter (where ${clicks.isBot})::int as bots,
       count(distinct ${clicks.visitorHash}) filter (where not ${clicks.isBot})::int as visitors
     from ${clicks} join ${links} on ${links.id} = ${clicks.linkId}
     where ${clicks.timestamp} >= ${start}::timestamp and ${clicks.outcome} = 'redirected' and ${owned}
     group by grouping sets ((1, 2), ())`)
-  const totals = rows.find(row => row.id === null)
-  const daily: number[] = Array(30).fill(0)
-  const trends = new Map<string, number[]>()
-  for (const { id, bucket, count } of rows) {
-    if (!id || bucket < 0 || bucket >= daily.length) continue
-    daily[bucket] += count
-    const values = trends.get(id) ?? Array(30).fill(0)
-    values[bucket] = count
-    trends.set(id, values)
-  }
-  return { daily, trends: Object.fromEntries(trends), clicks30d: totals?.count ?? 0,
-    bots30d: totals?.bots ?? 0, unique30d: totals?.visitors ?? 0 }
-})
+    const totals = rows.find((row) => row.id === null)
+    const daily: number[] = Array(30).fill(0)
+    const trends = new Map<string, number[]>()
+    for (const { id, bucket, count } of rows) {
+      if (!id || bucket < 0 || bucket >= daily.length) continue
+      daily[bucket] += count
+      const values = trends.get(id) ?? Array(30).fill(0)
+      values[bucket] = count
+      trends.set(id, values)
+    }
+    return {
+      daily,
+      trends: Object.fromEntries(trends),
+      clicks30d: totals?.count ?? 0,
+      bots30d: totals?.bots ?? 0,
+      unique30d: totals?.visitors ?? 0,
+    }
+  })
 
 // ---------- api keys ----------
 
