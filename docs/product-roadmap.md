@@ -59,9 +59,9 @@ Start with **7 → 8 → 9** for a complete creator release. Begin storage and p
 <a id="phase-8"></a>
 ## Phase 8 · QR Studio and print inventory
 
-**Build on** the existing PNG generator, short-link editor and offline placement records.
+**Build on** the existing [PNG and SVG downloads](qr-studio.md#quick-downloads), short-link editor and offline placement records.
 
-1. Save reusable designs with logos, gradients, frames, brand colours and captions. Offer PNG, vector SVG and print-ready PDF with size, margin and contrast checks. Preserve the existing quick download.
+1. Save reusable designs with logos, gradients, frames, brand colours and captions. Offer PNG, vector SVG and print-ready PDF with size, margin and contrast checks. Keep both quick formats available with Studio turned off.
 2. Support dynamic short-link destinations and static Wi-Fi, vCard, calendar, payment and location payloads. Validate each format. Generate sensitive static payloads locally and exclude them from history and telemetry. Explain which printed codes cannot change.
 3. Add CSV preview, per-row validation, resumable batch generation and a downloadable archive with a manifest. Allow one design to be used across several placements.
 4. Track location, print run, quantity, owner, last verification and retirement. Use separate short URLs for attributed placements. Report QR-attributed visits separately from ordinary visits. A request to a URL cannot prove a camera scan. Static payloads generate no visit event.
@@ -181,13 +181,13 @@ Start with **7 → 8 → 9** for a complete creator release. Begin storage and p
 
 | Scenario | Evidence required before release |
 | --- | --- |
-| Minimal installation | Paste, shorten, copy, download a QR and follow an existing short URL with all new services off |
+| Minimal installation | Paste, shorten, copy, download PNG and SVG codes and follow an existing short URL with optional services off |
 | Creator launch | Publish a page, print two placement codes, change a button, compare attributed visits and roll back without changing the printed URLs |
 | Freelancer handoff | Send an encrypted file to a verified recipient, expire it, remove stored data and confirm no contents entered analytics |
 | Team growth | Start personal, add a team, enable a second team and reporting lines, then remove a member. Check browser suggestions, shortcut access and scheduled actions |
 | Agency campaign | Schedule a launch, record a conversion, share a client report, revoke it and prove another client cannot retrieve its data |
 | Enterprise recovery | Preview a high-impact change, require approval, simulate an outage, pause automation, disable a plugin and restore from backup |
 
-### Next implementation milestone
+### Phase 9 rollout checks
 
-Phase 9 starts with stable page IDs and a migration that preserves every existing bio handle, draft and published page. Connect the new pages to the shared feature controls, resource events and QR placement inventory.
+[Migration 0020](../drizzle/0020_platform.sql) introduced stable page IDs. Verify that existing handles, drafts and publications survive an upgrade. Test the [page editor](tools.md#pages) on desktop and mobile, including address validation, draft-only edits and restoring a previous publication. Check feature controls, resource events and printed placements before a wider rollout.

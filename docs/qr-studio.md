@@ -1,14 +1,33 @@
 # Optional features and QR Studio
 
+## Quick downloads
+
+For a personal link, open **Links → ⋯ → QR code**. Choose Ink, Cobalt, Pine or Plum and download a 512 × 512 PNG or a scalable SVG. The preview and both files use the selected color on white. The workspace link inspector’s **Download QR** button saves a PNG directly. Neither flow needs QR Studio.
+
+![Quick QR preview and both download formats](images/qr.webp)
+
+### Download through the API
+
+Use the short **code**, without its leading slash, in `GET /api/qr/:code`. An API key needs `links:read` and view access to the link. The key determines the workspace. A signed-in browser can specify the workspace with `org`.
+
+```sh
+curl --fail --show-error --silent \
+  -H "Authorization: Bearer $LINKIFY_KEY" \
+  "$LINKIFY_URL/api/qr/launch?format=svg&color=Cobalt" \
+  --output launch.svg
+```
+
+Set `LINKIFY_URL` to your installation’s origin and supply `LINKIFY_KEY` from your secret manager. Omit `format` for PNG. Color names are case-sensitive. An omitted or unrecognized color produces black ink. Both responses set `Cache-Control: private, no-store`.
+
 ## Enable only what you use
 
-The ordinary link menu still downloads a PNG without setup. Choose **Customize in QR Studio** there to open that link, or use **Tools → QR Studio**. Personal activation affects your account. For team work, switch to a workspace and open **Tools → Features**. QR Studio requires no background worker or external image service.
+Choose **Customize in QR Studio** in the dialog to start with that link, or open **Tools → QR Studio**. Personal activation affects your account. For team work, switch to a workspace and open **Tools → Features**. QR Studio requires no background worker or external image service.
 
 | Control | Who decides | Effect |
 | --- | --- | --- |
-| Instance administration → Settings | Instance administrator | Allow or suspend QR Studio across the installation. `LINKIFY_QR_STUDIO=off` overrides the switch |
+| Account → Instance administration → Settings | Instance administrator | Allow or suspend QR Studio across the installation. `LINKIFY_QR_STUDIO=off` overrides the switch |
 | Tools → Features | Individual account | Enable the personal studio. Existing accounts start with it off |
-| Workspace → Features | Owner | Enable the studio for active, non-guest members. Existing organizations start with it off |
+| Tools → Features in a workspace | Owner | Enable the studio for active, non-guest members. Existing organizations start with it off |
 | People → Team shortcuts | Team lead or workspace administrator | Suggest Operations or QR Studio for members of that team |
 | Features → My shortcuts | Individual account | Follow team defaults, always pin or keep in More. Any team can suggest a pin. Explicit personal choices win across workspaces |
 
@@ -53,7 +72,7 @@ Link viewing allows regular QR generation. Placement management requires link ma
 
 ## Upgrade and verification
 
-Back up PostgreSQL and verify a restore. Apply [0019](../drizzle/0019_studio.sql) with `npm run db:migrate` and deploy every redirect server before issuing placement URLs. Route `/q/*` to Linkify. A schema push omits the lifecycle triggers and view. Rolling back to an old server removes placement resolution, so keep a compatible redirect service running for distributed codes.
+Back up PostgreSQL and verify a restore. Apply all pending migrations, including [0019](../drizzle/0019_studio.sql), with `npm run db:migrate` and deploy every redirect server before issuing placement URLs. Route `/q/*` to Linkify. A schema push omits the lifecycle triggers and view. Rolling back to an old server removes placement resolution, so keep a compatible redirect service running for distributed codes.
 
 The `resource_events` database view projects event IDs, scope, owner, resource type and ID, action and time from revisions, audits and retained visits. It excludes URLs, static payloads and visitor details. Revision and usage rows reflect current ownership. Consumers must check current resource access. Placement creation uses the same job ID across retries.
 

@@ -2,11 +2,33 @@
 
 Use **Links** to manage links and **Tools** to open optional features. Switch workspaces at the top left. Personal tools use only your own links, including when you are an instance administrator. Switch to an organization before opening its tools. Guest accounts cannot enter the editor. The original shortener needs no new service.
 
-Apply migrations 0019 through 0021 before serving this build. Back up the database and any external share objects together. The old one-page binary cannot safely write after the page primary key changes. Restore a matching pre-upgrade backup to roll back. Test the restore on a separate database first.
+Use **Find a tool** to filter by name or description. **All tools** returns to the directory. Your selection in the workspace switcher determines which links and actions you can use.
+
+| Goal | Open in Tools |
+| --- | --- |
+| Publish a page, design a code or share a file | Link in bio, [QR Studio](qr-studio.md) or Secure shares |
+| Give team members a memorable internal address | Go shortcuts |
+| Check a link or prepare a reviewed change | History & monitoring, Link health or [Operations](operations.md) |
+| Automate a sequence of actions | Workflows |
+| Measure a launch or a verified site | Campaigns or Website analytics |
+| Manage designs, extensions or shortcuts | Themes & templates, Connected apps or Features |
+
+**Connected apps** in Tools explains browser and desktop integrations. To revoke OAuth access, use **Account → Account settings → Connected apps**.
+
+## Deployment
+
+Apply all pending migrations through [0021](../drizzle/0021_tool_jobs.sql) before serving this build. Back up the database and any external share objects together. The old one-page binary cannot safely write after the page primary key changes. Restore a matching pre-upgrade backup to roll back. Test the restore on a separate database first.
 
 Run the authenticated monitor and cleanup endpoints described in [operations](operations.md). The monitor evaluates workflows and weekly reports. The cleanup job removes expired shares and retries failed object deletions. The example Vercel schedule runs daily. A one-minute wait can take a full day with that schedule. Choose a worker cadence appropriate for your deployment.
 
 ## Pages
+
+1. Open **Tools → Link in bio**. Start with the empty editor, select **New draft** in the page picker or choose **New page** while editing an existing page.
+2. Enter a page address. Use 2–32 letters, digits, underscores or dashes, beginning with a letter or digit. Linkify converts letters to lowercase. A valid address enables **Save draft** and **Publish**. Unpublish a live page before changing its address.
+3. Enter a display name and add at least one block to publish. Choose **Add short link** for an existing managed link, **Add link** for a direct destination or **Add block** for other content. A page supports 20 blocks.
+4. Choose a theme. On a phone, use **Preview** and **Edit** to switch views. On larger screens the preview sits beside the editor. **Save draft** keeps the live version unchanged until you publish.
+
+![Bio page editor and live preview](images/bio.webp)
 
 Anyone with a regular account can publish personal pages. Owners and administrators manage organization pages and responses. A page depends on an active publisher. Republish under another active administrator before offboarding. Publish captures a version. Restore loads it as a draft and requires a separate publish action. The editor lists the 20 most recent publications and 500 most recent responses. Export responses before deletion.
 
@@ -26,7 +48,7 @@ Use one backend per installation. The default stores data in PostgreSQL. `SHARE_
 
 - Load [the unpacked extension](../integrations/browser) in Chrome or Edge. For Firefox run `node integrations/browser/firefox.mjs /tmp/linkify-firefox` with an unused output path and load its manifest as a temporary add-on. Set the HTTPS instance and optional workspace ID from the workspace URL. Use the context menu or toolbar to review a draft in Linkify. Shorten it there, then copy or open QR Studio. The extension stores no access credential or suggestions.
 - Install the dashboard from a supporting browser. The share target accepts a URL or text containing a URL. Paste into the dashboard when the operating system does not offer a share target. The service worker does not cache private pages.
-- [The macOS script](../integrations/shorten.sh) works as a Raycast script command or an Alfred Run Script action. Provide `LINKIFY_INSTANCE` and a user or workspace token with `links:write` through the local environment. It uses curl, jq and pbcopy. Revoke the credential in settings. QR PNG requests at `/api/qr/<code>` accept a bearer credential with `links:read`. Credential scope chooses the workspace.
+- [The macOS script](../integrations/shorten.sh) works as a Raycast script command or an Alfred Run Script action. Provide `LINKIFY_INSTANCE` and a user or workspace token with `links:write` through the local environment. It uses curl, jq and pbcopy. Revoke the credential in settings. For [PNG and SVG downloads](qr-studio.md#download-through-the-api), use a key with `links:read` in the link’s workspace.
 - Register a Slack slash command at `/api/chat/slack` with `SLACK_SIGNING_SECRET` or a Discord interaction at `/api/chat/discord` with `DISCORD_PUBLIC_KEY`. Pass one URL. Signed commands return a private review link and require the user's dashboard session to save. For Teams outgoing webhooks set `TEAMS_WEBHOOK_SECRET` and use `/api/chat/teams`. The channel reply contains only the dashboard address. Do not send sensitive URLs in channels.
 - Under Monitoring, configure a signed HTTPS webhook. For Zapier use Catch Raw Hook, for n8n use a Webhook node with raw body enabled, and for Make use a Custom Webhook with JSON pass-through. Verify the raw body’s HMAC-SHA256 hex digest against `x-linkify-signature` before dispatch. If the automation service changes the body, use a verifying relay. Store `id` as the deduplication key and branch on `event`. Return a 2xx after durable acceptance. Delivery retries up to five times. Check incidents for failures and remove the webhook to revoke future delivery.
 
@@ -46,9 +68,9 @@ Use `impression` for exposures. Repeated IDs for the same campaign and event typ
 
 ## Health and workflows
 
-Inspect dependencies before editing, pausing, transferring or deleting. The queue checks matching destination URLs, monitoring failures, ownership, traffic and ended campaigns. A clean queue cannot establish that printed, external or encrypted references are safe to remove. Dismissals require a reason. Use Operations for reviewed bulk changes and recovery.
+Inspect dependencies before editing, pausing, transferring or deleting. The queue checks matching destination URLs, monitoring failures, ownership, traffic and ended campaigns. A clean queue cannot establish that printed, external or encrypted references are safe to remove. Dismissals require a reason. Use **Tools → Operations** for reviewed bulk changes and recovery. Its [single-action automations](controlled-changes.md#automations) have a separate editor.
 
-Start with a workflow recipe, set the link and threshold, and run a dry check. A definition can have up to eight ordered actions, each conditional on status. Waits apply before the next action. Activation is explicit. Each step rechecks permissions and trigger readiness. Three execution errors pause a sequence. Changing a destination creates a proposal. Handover requests require a human decision. Existing signed monitoring webhooks deliver notifications. Use a verifying relay to post to Slack. Exported definitions contain no webhook credentials. Treat proposed URLs as sensitive. Re-enabling a completed workflow starts a new run.
+In **Tools → Workflows**, start with a recipe, set the link and threshold, and run a dry check. A definition can have up to eight ordered actions, each conditional on status. Waits apply before the next action. Activation is explicit. Each step rechecks permissions and trigger readiness. Three execution errors pause a sequence. Changing a destination creates a proposal. Handover requests require a human decision. Existing signed monitoring webhooks deliver notifications. Use a verifying relay to post to Slack. Exported definitions contain no webhook credentials. Treat proposed URLs as sensitive. Re-enabling a completed workflow starts a new run.
 
 ## Website analytics
 
@@ -70,11 +92,20 @@ Operators may set `LINKIFY_ANALYTICS_ENDPOINT` and `LINKIFY_ANALYTICS_SECRET` fo
 
 Local tests use disposable PostgreSQL and demo accounts. The README uses real browser captures with demo events, cropped and framed for presentation. Production DNS and certificates, S3, Resend, chat providers, store publication and physical phone share sheets require separate deployment checks.
 
-The broader [roadmap](product-roadmap.md) still includes multi-touch attribution, richer dashboard customization, replay of historical workflows and community distribution. The catalog is operator-curated. There is no hosted submission service or executable plugin runtime. Lists currently load up to 500 records. Validate scale and retention against your deployment before rollout.
+The broader [roadmap](product-roadmap.md) still includes multi-touch attribution, richer dashboard customization, replay of historical workflows and community distribution. The catalog is operator-curated. There is no hosted submission service or executable plugin runtime. The Tools directory loads up to 500 managed links and 500 saved assets. Validate scale and retention against your deployment before rollout.
 
-### Local verification
+### Dashboard checks
 
-- Production build and TypeScript checks passed. All 65 unit tests and 120 integration tests passed against disposable PostgreSQL.
+- Exercise personal links at 320, 375, 768, 1024 and 1366 CSS pixels. Include dark mode, reduced motion and keyboard-only navigation. Check the first and last controls in each sheet.
+- Open **Commands**, choose **New link**, expand **Campaign parameters** and save a preset. Close the editor and confirm that you can select a row again.
+- Test long codes, tags and mixed statuses with several hundred links. Load more rows and search for a code outside the displayed set. Verify that copying a shortened label still copies the entire URL.
+- Check **Save draft** and **Publish** with an empty, invalid and valid address. Scroll the mobile form and confirm that the actions stay reachable.
+- Download both QR formats and verify the selected color. Confirm the same link is inaccessible with a key from another workspace.
+
+The redesign was checked in local Chromium with synthetic accounts, including a 500-link list. Browser emulation cannot establish real-device performance. See [development](../README.md#development) for the automated checks.
+
+### Earlier tool verification
+
 - Checked the tool directory, campaigns, workflows, health, shares, sites, themes, connected apps, shortcuts, page editor and public page in Chromium and Firefox at 320, 390 and 1440 CSS pixels. These were browser viewports, without physical phones.
 - Exercised encrypted reveal, download and exhaustion, page publishing and signup, campaign reports and revocation, campaign QR and bio links, impact display, consent and request contents in Chromium.
 - Upgraded a populated database, restored a backup to a separate database, raced two reveals and ran a local HTTPS S3-compatible mock through upload, unavailable storage, retry and deletion. The mock checked request signing presence and storage behavior. It did not validate a real provider’s permissions or signature implementation.

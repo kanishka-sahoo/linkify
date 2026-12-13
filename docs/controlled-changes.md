@@ -8,8 +8,8 @@ The ordinary Links page works with no organization, identity provider, monitor, 
 
 ## Review a launch
 
-1. An owner who manages a link can protect it under **More → Operations** in the selected workspace. Owners can also choose selected links, all public links or all organization links under **Publishing and retention**. Grant another person management on each affected link before enabling protection. Workspace administration alone does not grant destination access.
-2. Open **Routing, drafts & automation** from a link. Edit the default URL or ordered routes. Choose visitor inputs and a UTC time. **Replay version** compares the selected revision with the edited draft. This estimates one authorized scenario. Current password requirements and counters apply. Historical membership, backup health and visitor history are unknown. No traffic is generated.
+1. An owner who manages a link can protect it under **Tools → Operations** in the selected workspace. Owners can also choose selected links, all public links or all organization links under **Publishing and retention**. Grant another person management on each affected link before enabling protection. Workspace administration alone does not grant destination access.
+2. Open **Routing, drafts & automation** from the link inspector or select **Routing & change sets** in Operations. Edit the default URL or ordered routes. Choose visitor inputs and a UTC time. **Replay version** compares the selected revision with the edited draft. This estimates one authorized scenario. Current password requirements and counters apply. Historical membership, backup health and visitor history are unknown. No traffic is generated.
 3. Stage more links if needed. Add a reason and optionally a future UTC publication time. Save the draft. A protected link rejects immediate configuration writes and deletion. The ordinary creation form still creates internal links. When the resulting public link is protected, publishing it creates a review draft. Restricting access is immediate. Configure backup destinations before enabling protection.
 4. A different manager opens **Recent changes → Review & simulate**. Check destination changes, routing, audience, printed material and source coverage. Approve or reject. New managed links require a workspace owner or administrator for review. Changing items, timing or reason invalidates approval. An author can withdraw a pending draft.
 5. The author or recorded reviewer can apply an eligible draft. Publication checks current permissions, any originating credential, policy and target revisions again. One conflict aborts the whole set. Rebuild stale drafts. **Roll back** restores the approved previous values if revisions still match. Newly created links are paused. An explicit publication rollback restores the original audience. Clicks and grants remain intact.
@@ -17,6 +17,8 @@ The ordinary Links page works with no organization, identity provider, monitor, 
 Run `npm run monitor` with `APP_BASE_URL` and `CRON_SECRET` for roughly minute-level polling. Alternatively schedule authenticated GET requests to `/api/internal/monitor`. Each tick checks up to ten due drafts and fifty eligible workflows before health checks. Scheduled times are earliest publication times. The included daily cron can delay them by a day. Missing approvals and conflicts leave a visible failure. Recheck permissions and reschedule or rebuild the draft.
 
 ## Automations
+
+Open **Tools → Operations → Automation** for a single action. For a sequence with conditions and waits, use [Tools → Workflows](tools.md#health-and-workflows).
 
 Choose a managed link. Pick a template or paste a version 1 definition under **Import or share**. Inspect the fields, run **Dry run** and enable it. Edit a copy using **Use template**. Review any destination before sharing the JSON.
 
@@ -50,7 +52,7 @@ Conditions are `any`, `active` and `paused`. Use a positive integer string as th
 
 ## MCP and Terraform
 
-`propose_migration` accepts `from` and `to` hostnames. `propose_rollback` accepts the ID of your applied migration. Both preview by default. Saving with `save: true` requires write scope and creates a credential-bound draft. Approve and apply through Operations. A revoked credential or intervening revision blocks publication.
+`propose_migration` accepts `from` and `to` hostnames. `propose_rollback` accepts the ID of your applied migration. Both preview by default. Saving with `save: true` requires write scope and creates a credential-bound draft. Open **Tools → Operations → Recent changes** to review and apply the draft. A revoked credential or intervening revision blocks publication.
 
 Build the local provider in [terraform-provider](../terraform-provider) using `go test ./...` and `go build -o /absolute/plugin-dir/terraform-provider-linkify .`. Set `LINKIFY_URL` and `LINKIFY_KEY` in the environment. The key needs link read and write scopes. Point `TF_CLI_CONFIG_FILE` at a local CLI configuration containing the following block.
 

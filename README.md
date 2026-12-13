@@ -11,11 +11,11 @@ When a team depends on a link, give it an owner, test new destinations and revie
 
 [![CI](https://github.com/kanishka-sahoo/linkify/actions/workflows/ci.yml/badge.svg)](https://github.com/kanishka-sahoo/linkify/actions/workflows/ci.yml)
 
-[Quick start](#quick-start) · [Roadmap](docs/product-roadmap.md) · [Features](#features) · [Link in bio](#link-in-bio) · [Workspaces](#workspaces) · [Upgrading](#upgrading-an-existing-installation) · [Deploy](#deploying-to-vercel) · [REST API](#rest-api) · [MCP server](#mcp-server)
+[Quick start](#quick-start) · [Guides](#guides) · [Features](#features) · [Link in bio](#link-in-bio) · [Workspaces](#workspaces) · [Upgrading](#upgrading-an-existing-installation) · [Deploy](#deploying-to-vercel) · [REST API](#rest-api) · [MCP server](#mcp-server)
 
 <br>
 
-<img src="docs/images/hero.webp" alt="The Linkify dashboard: a paste-to-shorten bar, 30-day click summary, and a table of links with trends, click counts and tags" width="100%">
+<img src="docs/images/hero.webp" alt="The Linkify dashboard: a paste-to-shorten bar, 30-day click summary, and a table of links with trends, all-time click counts and creation dates" width="100%">
 
 </div>
 
@@ -23,28 +23,35 @@ When a team depends on a link, give it an owner, test new destinations and revie
 
 ## Features
 
-Use **Links** in the header to create, edit and manage links. Choose **Tools** for publishing, monitoring, campaigns and automation. Both follow the workspace selected at the top left. Personal accounts can send one-time shares. Teams can set up internal shortcuts. You can keep using the basic shortener without configuring any of these tools.
+Choose **Personal** or an organization from the workspace switcher. **Links** and **Tools** follow that choice. Use **Find a tool** to search by task. Personal accounts can send secure shares, and teams can set up internal shortcuts.
+
+Open **Account** at the top right for sign-in settings and, if you’re an administrator, installation controls. On a phone, tap your avatar.
 
 <img src="docs/images/tools.webp" alt="Tools grouped by publishing, link management, measurement and customization" width="100%">
 
-
 ### Shorten in one step
 
-Paste a URL and press <kbd>Enter</kbd>. The short link is ready to copy or turn into a QR code right away. Open **Options** when you need a custom code, a campaign, a schedule, a click limit, a password or tags.
+In **Personal → Links**, paste a URL and press <kbd>Enter</kbd>. Choose **Copy link** or **QR code**. For a custom address, open **Options** beside the URL before shortening it. Enter a short code, title or tags, then expand **Campaign parameters**, **Availability** or **Protection** as needed.
 
-<img src="docs/images/create.webp" alt="A freshly shortened link with Copy link and QR code buttons above the links table" width="100%">
+<img src="docs/images/create.webp" alt="A freshly shortened link with Copy link and QR code buttons" width="100%">
+
+### Find and edit links
+
+Search by code, title, destination or tag. Search covers all your personal links, including rows you haven’t loaded. The first 12 matches appear initially. **Show more links** expands the list to 50, then adds up to 50 at a time. Select the displayed rows to edit, export or delete up to 100 links at once.
+
+Select a short code to edit its destination, or select its click count for analytics. The **⋯** menu includes duplication, pause and history. On phones, **Filters** holds sorting, status and tag options.
 
 ### Link in bio
 
 Share one address such as `https://go.example.com/bio/kira` on Instagram, TikTok, YouTube or a business card. Visitors can open your published page without a Linkify account.
 
-<img src="docs/images/profiles.webp" alt="The same mobile profile in Iris, Lagoon and Midnight, with buttons for videos, a playlist, Instagram, a newsletter and bookings" width="100%">
+<img src="docs/images/profiles.webp" alt="One profile previewed in Iris, Lagoon and Midnight with links to a demo, design kit, newsletter and Instagram" width="100%">
 
-1. Choose **Tools → Link in bio** and select a page or **New page**. Organization owners and administrators can open the same editor from their workspace’s **Tools**.
-2. Add up to 20 blocks. Combine headings, photos, links, YouTube or Spotify embeds and a newsletter or contact form. Drag blocks or use the arrow buttons to reorder them.
+1. Open **Tools → Link in bio**. The first page starts as a blank draft. To create another, choose **New page**. Enter a [valid page address](docs/tools.md#pages) to enable **Save draft** and **Publish**.
+2. Enter a display name and add 1–20 blocks before publishing. Combine headings, photos, links, YouTube or Spotify embeds and a newsletter or contact form. Drag blocks or use the arrow buttons to reorder them.
 3. Preview scheduled blocks, choose a theme and publish. **Save draft** keeps later edits private. Restore an earlier publication to the editor before publishing it again.
 
-<img src="docs/images/bio.webp" alt="Bio editor with publishing history, domain settings, a custom theme and live preview" width="100%">
+<img src="docs/images/bio.webp" alt="Link in bio editor with a page address, four theme choices and a live profile preview" width="100%">
 
 Unpublish before changing a handle. Managed buttons follow the current short code. Direct addresses are visible to visitors, so keep invitation tokens and private URLs off public pages.
 
@@ -58,7 +65,7 @@ Bundle a note, links and attachments. Set an expiry, maximum reveals and optiona
 
 Give a campaign its own URL, schedule the launch and split traffic between two managed links. Compare visits, conversions and revenue, then publish a seven-day report with just the aggregate counts. Website analytics is a separate opt-in tool for verified sites.
 
-<img src="docs/images/campaign.webp" alt="A newsletter campaign with a traffic split, conversion counts, spend and revenue" width="100%">
+<img src="docs/images/campaign.webp" alt="Spring newsletter campaign with a 50% traffic split, spend and conversion metrics" width="100%">
 
 ### Internal shortcuts and workflows
 
@@ -68,13 +75,13 @@ See the [tools guide](docs/tools.md) for deployment settings, integration setup,
 
 ### See where clicks come from
 
-Every link has its own analytics: clicks and unique visitors over 7, 30 or 90 days or a year, compared with the previous period. Countries, referrers, browsers, operating systems and devices are broken down underneath, and bots are counted separately so they don't inflate the numbers. A raw click log is one tab away.
+Open a link’s **Analytics** and choose 7, 30, 90 or 365 days. The click total includes human and bot traffic. The breakdown below the chart shows each separately. Unique visitors exclude bots. When the preceding period has clicks, select **Show previous period** to compare the two windows. Use **Click log** for individual visits.
 
-<img src="docs/images/analytics.webp" alt="Link analytics with a daily chart, click totals, countries and referrers" width="100%">
+<img src="docs/images/analytics.webp" alt="Link analytics with daily traffic, unique visitors and the human and bot click breakdown" width="100%">
 
 ### Keyboard first
 
-Press <kbd>Ctrl</kbd> <kbd>K</kbd> (or <kbd>⌘</kbd> <kbd>K</kbd>) to jump to any link or action. Titles edit inline, pausing a link can be undone, and the traffic chart can be inspected with the arrow keys.
+On the personal Links page, open **Commands** and type a title, short code, destination, tag or action. Use <kbd>↑</kbd> and <kbd>↓</kbd> to move, <kbd>Enter</kbd> to open a result and <kbd>Esc</kbd> to close. Available actions depend on your permissions.
 
 <img src="docs/images/commands.webp" alt="The command menu listing actions such as New link and Import links, followed by matching short links" width="100%">
 
@@ -87,31 +94,31 @@ Press <kbd>Ctrl</kbd> <kbd>K</kbd> (or <kbd>⌘</kbd> <kbd>K</kbd>) to jump to a
 
 ### QR codes for print
 
-Download a quick PNG from any link, or choose **Customize in QR Studio** to create branded codes. QR Studio is optional and starts off for personal accounts and workspaces.
+On a personal link, choose **⋯ → QR code**, pick a color and download **PNG** for screens or **SVG** for scalable artwork. Both work with QR Studio turned off. The code points to the short URL, so keep the same short code when you change its destination.
 
-<img src="docs/images/qr.webp" alt="A QR code dialog for /handbook with colour choices and a Download PNG button" width="100%">
+<img src="docs/images/qr.webp" alt="QR code for /launch with four colors and PNG and SVG downloads" width="100%">
 
-Open **Tools → QR Studio** or enable it under **Features** in a shared workspace. Add logos, gradients, frames and captions. Export PNG, SVG or print-sized PDF files. Generate Wi-Fi, contact, calendar, payment, location and URL codes in your browser, or download a CSV batch as a ZIP.
+For branded codes, choose **Customize in QR Studio** or **Tools → QR Studio**. If the studio is off, enable it under **Tools → Features**. Add logos, gradients, frames and captions. Export PNG, SVG or print-sized PDF files. Generate Wi-Fi, contact, calendar, payment, location and URL codes in your browser, or download a CSV batch as a ZIP.
 
-<img src="docs/images/qr-studio.webp" alt="QR Studio with ink and gradient colours, a caption, print dimensions and a preview for the team handbook" width="100%">
+<img src="docs/images/qr-studio.webp" alt="QR Studio showing a dynamic short link, print dimensions and a captioned preview" width="100%">
 
 Register a print run to give each location its own stable URL. **Inventory** flags changed destinations, records verification and lets you retire individual codes. QR visits count uses of a placement URL, including forwarded copies. See the [QR Studio guide](docs/qr-studio.md) for permissions, privacy and printing checks.
 
 ### Manage accounts and guest access
 
-Instance administrators create accounts, manage personal links and can take over links when someone leaves. A read-only guest account can view analytics for selected owners. Organization links have their own permissions, even for instance administrators.
+Open **Account → Instance administration → Users** to add members. Choose **More → Add guest** or **More → View all personal links**. Instance administrators can also take over links when someone leaves. A read-only guest account can view analytics for selected owners. Organization links have their own permissions, even for instance administrators.
 
-<img src="docs/images/users.webp" alt="Instance administration with user filters, search, a two-factor warning and account roles" width="100%">
+<img src="docs/images/users.webp" alt="Instance administration with Users, Organizations and Settings tabs, role filters and Add member" width="100%">
 
 ### Security you can see
 
-Passwords, TOTP two-factor and passkeys. Sessions, connected apps and API keys are listed in one place with clear ways to revoke them. Keys about to expire and failed sign-ins are flagged in the navigation, and security events read in plain language. Administrators must turn on two-factor before they can manage anything.
+Open **Account → Account settings** to manage passwords, TOTP two-factor authentication and passkeys. Sessions, connected apps and API keys are listed in one place with clear ways to revoke them. Keys about to expire and failed sign-ins are flagged in the navigation, and security events read in plain language. Administrators must turn on two-factor before they can manage anything.
 
 <img src="docs/images/settings.webp" alt="Account settings with security controls, sessions, connected apps, API keys and activity" width="100%">
 
 ### On your phone, in light and dark
 
-The dashboard adapts to phone screens. Dark mode follows your system or a toggle.
+On phones, link rows become cards and the editor keeps its actions within reach. The theme follows your system until you use the sun or moon button. The interface respects reduced-motion preferences.
 
 <img src="docs/images/mobile.webp" alt="Mobile links list, grouped tools and dark-mode link analytics" width="100%">
 
@@ -181,6 +188,17 @@ Imagine `/guide` is printed in 5,000 manuals. Register the print run on the link
 | Manage links from a repository | [Versioned manifests and CLI](docs/operations.md#links-as-code), [Terraform and MCP proposals](docs/controlled-changes.md#mcp-and-terraform) |
 | Prepare for downtime | [Portable exports and signed snapshots](docs/controlled-changes.md#offline-recovery) for eligible public links, plus [encrypted database backups](docs/operations.md) for a full restore |
 
+## Guides
+
+| Task | Guide |
+| --- | --- |
+| Publish a page, share a file or measure a campaign | [Tools](docs/tools.md) |
+| Export QR codes and manage print runs | [QR Studio](docs/qr-studio.md) |
+| Set up a team, grant access or restore a link | [Workspaces](docs/workspaces.md) |
+| Simulate routing changes, manage manifests or configure SSO | [Operations](docs/operations.md) |
+| Review changes, schedule publishing or recover redirects | [Controlled changes](docs/controlled-changes.md) |
+| Check delivery plans and remaining release checks | [Organization roadmap](docs/organization-roadmap.md) · [Product roadmap](docs/product-roadmap.md) |
+
 ## Quick start
 
 Use Node.js 24 and PostgreSQL 15 or newer. [Neon](https://neon.tech) is one hosted option.
@@ -246,6 +264,7 @@ Authenticate with `Authorization: Bearer <key>`. Choose a workspace and scopes w
 | Method | Path | Description |
 | --- | --- | --- |
 | `GET` | `/api/v1/links` | List links |
+| `GET` | `/api/qr/:code` | Download a QR image with `links:read`. Defaults to PNG. See [SVG and color options](docs/qr-studio.md#quick-downloads) |
 | `POST` | `/api/v1/links` | Create a link `{ url, code?, title?, tags?, status?, startsAt?, expiresAt?, expiredRedirectUrl?, maxClicks?, privacyEnabled?, password? }` |
 | `GET` | `/api/v1/links/:id` | Get one link |
 | `PATCH` | `/api/v1/links/:id` | Update fields (`password: null` removes protection) |
@@ -277,7 +296,7 @@ curl -X POST https://your-domain/api/v1/links \
 | `propose_migration` | `links:read` | Preview a hostname change across editable links |
 | `propose_rollback` | `links:read` | Preview restoring the previous destinations of an applied migration |
 
-Both proposal tools preview by default. Passing `save: true` also requires `links:write` and creates a draft for review in **More → Operations**. Neither tool publishes changes.
+Both proposal tools preview by default. Passing `save: true` also requires `links:write` and creates a draft for review in **Tools → Operations**. Neither tool publishes changes.
 
 Direct link writes are audit-logged as `mcp.link.created`, `updated` and `deleted`. Requests with a browser `Origin` from another site are rejected.
 
@@ -344,12 +363,16 @@ docker run -d --name linkify-test-pg -e POSTGRES_USER=linkify -e POSTGRES_PASSWO
 
 CI runs the build, typecheck, unit tests and integration tests on every pull request, and merging to `main` requires them to pass.
 
+### Interface development
+
+Use the shared [UI components](src/components/ui) and [theme tokens](src/styles.css). The [shadcn configuration](components.json) sets the registry style and import aliases. Check keyboard focus, nested dialogs, reduced motion, both themes and narrow viewports when changing shared controls. The [dashboard checks](docs/tools.md#dashboard-checks) cover large lists and touch layouts.
+
 ### Stack
 
 | Layer | Choice |
 | --- | --- |
 | App | [TanStack Start](https://tanstack.com/start) (React 19, Vite) |
-| UI | shadcn/ui, Tailwind CSS v4, Geist, hand-built SVG charts |
+| UI | [shadcn/ui](https://ui.shadcn.com/) (Radix Mira, Mist, preset `b7CSh7k9a`), Tailwind CSS v4, Montserrat, Geist Mono and SVG charts |
 | Database | Postgres with [Drizzle ORM](https://orm.drizzle.team) |
 | Auth | [better-auth](https://www.better-auth.com) with two-factor and passkey plugins |
 | Hosting | Vercel |
