@@ -313,62 +313,64 @@ function DashboardLayout() {
           <SidebarGroup>
             <SidebarGroupLabel>Workspace</SidebarGroupLabel>
             <SidebarGroupContent>
-              <SidebarMenu>
-                <SidebarMenuItem>
-                  <SidebarMenuButton asChild isActive={isLinks} tooltip={isGuest ? 'Shared links' : 'Links'}>
-                    <a href={home}>
-                      <Link2 />
-                      <span>{isGuest ? 'Shared links' : 'Links'}</span>
-                    </a>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-                {!isGuest && !isWorkspaceGuest && (
-                  <>
-                    <SidebarMenuItem>
-                      <SidebarMenuButton asChild isActive={isTools} tooltip="Tools">
-                        <a href={'/dashboard/tools?org=' + org}>
-                          <LayoutGrid />
-                          <span>Tools</span>
-                        </a>
-                      </SidebarMenuButton>
-                    </SidebarMenuItem>
-                    <SidebarMenuItem>
-                      <SidebarMenuButton asChild isActive={isQrStudio} tooltip="QR Studio">
-                        <a href={'/dashboard/workspaces?org=' + org + '&studio='}>
-                          <QrCode />
-                          <span>QR Studio</span>
-                        </a>
-                      </SidebarMenuButton>
-                    </SidebarMenuItem>
-                    <SidebarMenuItem>
-                      <SidebarMenuButton asChild isActive={isBio} tooltip="Link in bio">
-                        <a href={'/dashboard/bio?org=' + org}>
-                          <ContactRound />
-                          <span>Link in bio</span>
-                        </a>
-                      </SidebarMenuButton>
-                    </SidebarMenuItem>
-                    <SidebarMenuItem>
-                      <SidebarMenuButton asChild isActive={isOperations} tooltip="Operations">
-                        <a href={'/dashboard/workspaces?org=' + org + '&view=Operations'}>
-                          <GitBranch />
-                          <span>Operations</span>
-                        </a>
-                      </SidebarMenuButton>
-                    </SidebarMenuItem>
-                    {active && (
+              <nav aria-label="Main">
+                <SidebarMenu>
+                  <SidebarMenuItem>
+                    <SidebarMenuButton asChild isActive={isLinks} tooltip={isGuest ? 'Shared links' : 'Links'}>
+                      <a href={home} aria-current={isLinks ? 'page' : undefined}>
+                        <Link2 />
+                        <span>{isGuest ? 'Shared links' : 'Links'}</span>
+                      </a>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                  {!isGuest && !isWorkspaceGuest && (
+                    <>
                       <SidebarMenuItem>
-                        <SidebarMenuButton asChild isActive={isPeople} tooltip="People & teams">
-                          <a href={'/dashboard/workspaces?org=' + org + '&view=People+%26+teams'}>
-                            <Users />
-                            <span>People & teams</span>
+                        <SidebarMenuButton asChild isActive={isTools} tooltip="Tools">
+                          <a href={'/dashboard/tools?org=' + org} aria-current={isTools ? 'page' : undefined}>
+                            <LayoutGrid />
+                            <span>Tools</span>
                           </a>
                         </SidebarMenuButton>
                       </SidebarMenuItem>
-                    )}
-                  </>
-                )}
-              </SidebarMenu>
+                      <SidebarMenuItem>
+                        <SidebarMenuButton asChild isActive={isQrStudio} tooltip="QR Studio">
+                          <a href={'/dashboard/workspaces?org=' + org + '&studio='} aria-current={isQrStudio ? 'page' : undefined}>
+                            <QrCode />
+                            <span>QR Studio</span>
+                          </a>
+                        </SidebarMenuButton>
+                      </SidebarMenuItem>
+                      <SidebarMenuItem>
+                        <SidebarMenuButton asChild isActive={isBio} tooltip="Link in bio">
+                          <a href={'/dashboard/bio?org=' + org} aria-current={isBio ? 'page' : undefined}>
+                            <ContactRound />
+                            <span>Link in bio</span>
+                          </a>
+                        </SidebarMenuButton>
+                      </SidebarMenuItem>
+                      <SidebarMenuItem>
+                        <SidebarMenuButton asChild isActive={isOperations} tooltip="Operations">
+                          <a href={'/dashboard/workspaces?org=' + org + '&view=Operations'} aria-current={isOperations ? 'page' : undefined}>
+                            <GitBranch />
+                            <span>Operations</span>
+                          </a>
+                        </SidebarMenuButton>
+                      </SidebarMenuItem>
+                      {active && (
+                        <SidebarMenuItem>
+                          <SidebarMenuButton asChild isActive={isPeople} tooltip="People & teams">
+                            <a href={'/dashboard/workspaces?org=' + org + '&view=People+%26+teams'} aria-current={isPeople ? 'page' : undefined}>
+                              <Users />
+                              <span>People & teams</span>
+                            </a>
+                          </SidebarMenuButton>
+                        </SidebarMenuItem>
+                      )}
+                    </>
+                  )}
+                </SidebarMenu>
+              </nav>
             </SidebarGroupContent>
           </SidebarGroup>
 
