@@ -16,4 +16,14 @@ test('admins without TOTP are restricted', () => {
 test('a pending password change takes precedence', () => {
   assert.match(accountRestriction({ role: 'user', mustChangePassword: true })!, /temporary password/)
   assert.match(accountRestriction({ role: 'admin', twoFactorEnabled: false, mustChangePassword: true })!, /temporary password/)
+  assert.match(
+    accountRestriction({ role: 'user', mustEnrollTwoFactor: true, twoFactorEnabled: false, mustChangePassword: true })!,
+    /temporary password/,
+  )
+})
+
+test('regular users with forced 2FA are restricted until enrolled', () => {
+  assert.match(accountRestriction({ role: 'user', mustEnrollTwoFactor: true, twoFactorEnabled: false })!, /two-factor/)
+  assert.match(accountRestriction({ role: 'user', mustEnrollTwoFactor: true, twoFactorEnabled: null })!, /two-factor/)
+  assert.equal(accountRestriction({ role: 'user', mustEnrollTwoFactor: true, twoFactorEnabled: true }), null)
 })

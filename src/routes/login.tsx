@@ -1,6 +1,6 @@
 import { Alert, AlertDescription } from '~/components/ui/alert'
 import { Separator } from '~/components/ui/separator'
-import { createFileRoute, redirect, useRouter } from '@tanstack/react-router'
+import { Link, createFileRoute, redirect, useRouter } from '@tanstack/react-router'
 import { useState } from 'react'
 import { ArrowLeft, KeyRound } from 'lucide-react'
 import { getBootstrap } from '~/lib/session'
@@ -23,25 +23,32 @@ function safeRedirect(value: unknown) {
 }
 
 export const Route = createFileRoute('/login')({
-  validateSearch: (search: Record<string, unknown>): { redirect?: string } => {
+  validateSearch: (search: Record<string, unknown>): { redirect?: string; add?: boolean } => {
     const target = safeRedirect(search.redirect)
-    return target ? { redirect: target } : {}
+    const add = search.add === 1 || search.add === '1' || search.add === true || search.add === 'true'
+    return { ...(target ? { redirect: target } : {}), ...(add ? { add: true } : {}) }
   },
   beforeLoad: async ({ search }) => {
     const { needsSetup, user, shortBase, saml, oidc } = await getBootstrap()
     if (needsSetup) throw redirect({ to: '/setup' })
-    if (user) throw redirect({ href: search.redirect ?? '/dashboard' })
-    return { saml, oidc, host: hostOf(shortBase) }
+    if (user && !search.add) throw redirect({ href: search.redirect ?? '/dashboard' })
+    return { saml, oidc, host: hostOf(shortBase), signedInAs: user?.email ?? null }
   },
   component: LoginPage,
 })
 
 function LoginPage() {
   const router = useRouter()
-  const { redirect: target } = Route.useSearch()
-  const { host, saml, oidc } = Route.useRouteContext()
+  const { redirect: target, add } = Route.useSearch()
+  const { host, saml, oidc, signedInAs } = Route.useRouteContext()
   const [error, setError] = useState('')
-  const done = () => router.navigate({ href: target ?? '/dashboard' })
+  const adding = Boolean(add && signedInAs)
+  // Hard navigation when switching/adding accounts clears all in-memory router & React caches.
+  const done = () => {
+    const dest = target ?? '/dashboard'
+    if (adding) window.location.assign(dest)
+    else router.navigate({ href: dest })
+  }
   const [login, setLogin] = useState('')
   const [password, setPassword] = useState('')
   const [totpCode, setTotpCode] = useState('')
@@ -52,7 +59,6 @@ function LoginPage() {
     e.preventDefault()
     setLoading(true)
     setError('')
-    // better-auth signals a pending 2FA challenge via twoFactorRedirect
     const onSuccess = ({ data }: { data: unknown }) => {
       if ((data as { twoFactorRedirect?: boolean })?.twoFactorRedirect) {
         setAwaitingTotp(true)
@@ -60,7 +66,6 @@ function LoginPage() {
         done()
       }
     }
-    // Usernames can't contain '@', so anything with one is an email.
     const { error } = login.includes('@')
       ? await authClient.signIn.email({ email: login.trim(), password }, { onSuccess })
       : await authClient.signIn.username({ username: login.trim(), password }, { onSuccess })
@@ -101,15 +106,26 @@ function LoginPage() {
   return (
     <AuthShell aside={<SignInPanel host={host} />}>
       <AuthCard
-        title={awaitingTotp ? 'Enter your code' : 'Sign in'}
+        title={awaitingTotp ? 'Two-factor verification' : adding ? 'Add another account' : 'Sign in to Linkify'}
         description={
           awaitingTotp ? (
-            'Open your authenticator app and enter the 6-digit code for Linkify.'
+            'Enter the 6-digit code from your authenticator app.'
+          ) : adding ? (
+            <>Sign in to another account on this device without signing out of {signedInAs}.</>
           ) : (
             <>Manage your short links on {host ?? 'this domain'}.</>
           )
         }
-        footer={!awaitingTotp && 'No account? Ask an administrator to add you.'}
+        footer={
+          !awaitingTotp &&
+          (adding ? (
+            <Link to="/dashboard" className="inline-flex items-center gap-1.5 font-medium text-foreground hover:underline">
+              <ArrowLeft className="size-3.5" /> Back to dashboard
+            </Link>
+          ) : (
+            'No account? Ask an administrator to invite you.'
+          ))
+        }
       >
         {error && (
           <Alert variant="destructive" className="mb-5">
@@ -119,7 +135,7 @@ function LoginPage() {
         {awaitingTotp ? (
           <form onSubmit={onTotpSubmit}>
             <FieldGroup>
-              <Field className="gap-2">
+              <Field>
                 <FieldLabel htmlFor="totp">Authenticator code</FieldLabel>
                 <Input
                   id="totp"
@@ -127,98 +143,102 @@ function LoginPage() {
                   autoComplete="one-time-code"
                   pattern="[0-9]{6}"
                   maxLength={6}
-                  placeholder="123456"
-                  className="h-12 text-center font-mono text-xl tracking-[0.5em]"
+                  placeholder="000000"
+                  className="h-12 text-center font-mono text-xl tracking-[0.45em]"
                   value={totpCode}
                   onChange={(e) => setTotpCode(e.target.value)}
                   autoFocus
                   required
                 />
               </Field>
-              <Button type="submit" className="h-11" disabled={loading}>
+              <Button type="submit" className="h-10 w-full" disabled={loading}>
                 {loading && <Spinner data-icon="inline-start" />}
-                {loading ? 'Verifying…' : 'Verify'}
+                {loading ? 'Verifying…' : 'Verify code'}
               </Button>
               <Button
                 type="button"
                 variant="ghost"
-                className="text-muted-foreground"
+                className="w-full text-muted-foreground"
                 onClick={() => {
                   setAwaitingTotp(false)
                   setError('')
                 }}
               >
-                <ArrowLeft /> Use a different account
+                <ArrowLeft data-icon="inline-start" /> Use a different account
               </Button>
             </FieldGroup>
           </form>
         ) : (
-          <div className="grid gap-5">
+          <div className="flex flex-col gap-5">
             <form onSubmit={onPasswordSubmit}>
               <FieldGroup>
-                <Field className="gap-2">
+                <Field>
                   <FieldLabel htmlFor="login">Email or username</FieldLabel>
                   <Input
                     id="login"
                     autoComplete="username"
                     autoCapitalize="none"
                     spellCheck={false}
-                    className="h-11"
+                    placeholder="you@company.com"
+                    className="h-10"
                     value={login}
                     onChange={(e) => setLogin(e.target.value)}
                     autoFocus
                     required
                   />
                 </Field>
-                <Field className="gap-2">
+                <Field>
                   <FieldLabel htmlFor="password">Password</FieldLabel>
                   <PasswordInput
                     id="password"
                     autoComplete="current-password"
-                    className="h-11"
+                    className="h-10"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     required
                   />
                 </Field>
-                <Button type="submit" className="h-11" disabled={loading}>
+                <Button type="submit" className="h-10 w-full" disabled={loading}>
                   {loading && <Spinner data-icon="inline-start" />}
-                  {loading ? 'Signing in…' : 'Sign in'}
+                  {loading ? 'Signing in…' : 'Continue'}
                 </Button>
               </FieldGroup>
             </form>
             <div className="flex items-center gap-3 text-xs text-muted-foreground">
               <Separator className="flex-1" />
-              or
+              <span>or</span>
               <Separator className="flex-1" />
             </div>
-            {saml && (
-              <Button asChild variant="outline">
-                <a href="/api/saml">Sign in with SAML</a>
+            <div className="flex flex-col gap-2">
+              {saml && (
+                <Button asChild variant="outline" className="h-10 w-full">
+                  <a href="/api/saml">Sign in with SAML</a>
+                </Button>
+              )}
+              {oidc && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="h-10 w-full"
+                  onClick={async () => {
+                    try {
+                      const result = await authClient.signIn.social({
+                        provider: 'work',
+                        callbackURL: target ?? '/dashboard',
+                      })
+                      if (result.error) setError('Organization sign-in unavailable')
+                    } catch {
+                      setError('Organization sign-in unavailable')
+                    }
+                  }}
+                >
+                  Sign in with your organization
+                </Button>
+              )}
+              <Button type="button" variant="outline" className="h-10 w-full" onClick={onPasskey} disabled={loading}>
+                <KeyRound data-icon="inline-start" /> Sign in with a passkey
               </Button>
-            )}
-            {oidc && (
-              <Button
-                type="button"
-                variant="outline"
-                onClick={async () => {
-                  try {
-                    const result = await authClient.signIn.social({
-                      provider: 'work',
-                      callbackURL: target ?? '/dashboard',
-                    })
-                    if (result.error) setError('Organization sign-in unavailable')
-                  } catch {
-                    setError('Organization sign-in unavailable')
-                  }
-                }}
-              >
-                Sign in with your organization
-              </Button>
-            )}
-            <Button type="button" variant="outline" className="h-11" onClick={onPasskey} disabled={loading}>
-              <KeyRound /> Sign in with a passkey
-            </Button>
+            </div>
           </div>
         )}
       </AuthCard>

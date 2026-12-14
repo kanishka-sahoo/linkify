@@ -152,8 +152,8 @@ function SettingsPage() {
         </div>
       ) : (
         <>
-          <div className="sticky top-16 z-30 -mx-4 -mt-4 flex items-center gap-2 border-b bg-muted/95 px-4 py-2 backdrop-blur md:top-16 lg:hidden dark:bg-background/95">
-            <label htmlFor="section-picker" className="text-sm text-muted-foreground">
+          <div className="sticky top-13 z-20 -mx-4 -mt-4 flex items-center gap-2 border-b bg-background/95 px-4 py-2 backdrop-blur lg:hidden">
+            <label htmlFor="section-picker" className="text-xs font-medium text-muted-foreground">
               Section
             </label>
             <Select
@@ -190,24 +190,26 @@ function SettingsPage() {
                 ))}
             </ul>
           )}
-          <div className="grid gap-10 lg:grid-cols-[12rem_minmax(0,1fr)]">
+          <div className="grid gap-10 lg:grid-cols-[13rem_minmax(0,1fr)]">
             <nav aria-label="Settings sections" className="hidden lg:block">
-              <ul className="sticky top-24 grid gap-0.5 text-sm">
-                <li className="mb-1 px-3 text-xs font-medium text-muted-foreground">On this page</li>
+              <ul className="sticky top-20 flex flex-col gap-0.5 text-sm">
+                <li className="mb-1.5 px-2.5 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                  On this page
+                </li>
                 {SECTIONS.map((s) => (
                   <li key={s.id}>
                     <a
                       href={`#${s.id}`}
                       aria-current={activeSection === s.id ? 'location' : undefined}
-                      className="block rounded-md px-3 py-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground aria-[current]:bg-accent aria-[current]:font-medium aria-[current]:text-primary"
+                      className="block rounded-md px-2.5 py-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground aria-[current]:bg-accent aria-[current]:font-medium aria-[current]:text-foreground"
                     >
                       <span className="flex items-center justify-between gap-2">
-                        <span className="flex items-center gap-2.5">
-                          <s.icon className="size-4" aria-hidden />
+                        <span className="flex items-center gap-2">
+                          <s.icon className="size-3.5" aria-hidden />
                           {s.label}
                         </span>
                         {attention[s.id] && (
-                          <span className="flex items-center gap-1 text-xs font-medium text-amber-700 dark:text-amber-200">
+                          <span className="flex items-center gap-1 text-[11px] font-medium text-amber-700 dark:text-amber-300">
                             <span aria-hidden className="size-1.5 rounded-full bg-amber-500" />
                             {attention[s.id]}
                           </span>
@@ -252,8 +254,8 @@ function SettingsPage() {
 function SetupChecklist({ password, twoFactor }: { password: boolean; twoFactor: boolean }) {
   const current = password ? 0 : 1
   const steps = [
-    { done: !password, href: '#password', text: 'Replace the temporary password you were given' },
-    { done: !twoFactor, href: '#two-factor', text: 'Turn on two-factor authentication (required for admins)' },
+    { done: !password, href: '#password', text: 'Replace your temporary password' },
+    { done: !twoFactor, href: '#two-factor', text: 'Turn on two-factor authentication' },
   ]
   return (
     <section aria-label="Progress" className="grid max-w-xl gap-3 rounded-xl border bg-card p-5">
@@ -286,16 +288,16 @@ function SetupChecklist({ password, twoFactor }: { password: boolean; twoFactor:
 /** A titled group of settings; with `split`, each setting gets its own card. */
 function Section({ id, title, split, children }: { id: string; title: string; split?: boolean; children: ReactNode }) {
   return (
-    <section id={id} aria-labelledby={`${id}-title`} className="grid scroll-mt-40 gap-3 lg:scroll-mt-24">
-      <h2 id={`${id}-title`} className="text-xl font-semibold tracking-tight">
+    <section id={id} aria-labelledby={`${id}-title`} className="flex scroll-mt-36 flex-col gap-3 lg:scroll-mt-20">
+      <h2 id={`${id}-title`} className="text-base font-semibold tracking-tight text-foreground">
         {title}
       </h2>
       {split ? (
-        <div className="grid gap-4 [&>*]:rounded-xl [&>*]:border [&>*]:bg-card [&>*]:text-card-foreground">
+        <div className="flex flex-col gap-4 [&>*]:rounded-xl [&>*]:border [&>*]:bg-card [&>*]:text-card-foreground [&>*]:shadow-2xs">
           {children}
         </div>
       ) : (
-        <div className="divide-y rounded-xl border bg-card text-card-foreground">{children}</div>
+        <div className="divide-y rounded-xl border bg-card text-card-foreground shadow-2xs">{children}</div>
       )}
     </section>
   )

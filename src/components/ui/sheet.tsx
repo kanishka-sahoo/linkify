@@ -9,15 +9,17 @@ const SheetClose = DialogPrimitive.Close
 
 const SheetContent = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Content>,
-  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content>
->(({ className, children, ...props }, ref) => (
+  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & { side?: 'left' | 'right' }
+>(({ className, children, side = 'right', ...props }, ref) => (
   <DialogPrimitive.Portal>
     <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/45 sm:backdrop-blur-[2px] motion-safe:data-[state=open]:animate-fade-in motion-safe:data-[state=closed]:animate-fade-out" />
     <DialogPrimitive.Content
       ref={ref}
       className={cn(
-        'fixed inset-y-0 right-0 z-50 flex h-full w-full flex-col sm:border-l bg-background shadow-2xl outline-none sm:max-w-md',
-        'motion-safe:data-[state=open]:animate-sheet-in motion-safe:data-[state=closed]:animate-sheet-out',
+        'fixed inset-y-0 z-50 flex h-full w-full flex-col bg-background shadow-2xl outline-none sm:max-w-md',
+        side === 'left'
+          ? 'left-0 border-r motion-safe:data-[state=open]:animate-fade-in motion-safe:data-[state=closed]:animate-fade-out'
+          : 'right-0 sm:border-l motion-safe:data-[state=open]:animate-sheet-in motion-safe:data-[state=closed]:animate-sheet-out',
         className,
       )}
       {...props}

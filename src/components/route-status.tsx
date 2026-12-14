@@ -1,4 +1,5 @@
 import { Skeleton } from './ui/skeleton'
+import { Card, CardContent, CardFooter, CardHeader, CardTitle, CardDescription } from './ui/card'
 import { Link, useRouter, type ErrorComponentProps } from '@tanstack/react-router'
 import { AlertTriangle, SearchX } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
@@ -17,17 +18,23 @@ function StatusPanel({
   children?: ReactNode
 }) {
   return (
-    <div className="mx-auto my-10 grid w-full max-w-md gap-3 rounded-2xl border bg-card p-8 sm:my-16">
-      <Icon aria-hidden className="size-6 text-muted-foreground" />
-      <h1 className="text-3xl font-semibold tracking-tight">{title}</h1>
-      <p className="text-pretty text-muted-foreground">{text}</p>
-      <div className="mt-3 flex flex-wrap gap-2">
+    <Card className="mx-auto my-12 w-full max-w-md sm:my-20">
+      <CardHeader className="gap-3">
+        <span className="flex size-10 items-center justify-center rounded-lg border bg-muted/60 text-muted-foreground">
+          <Icon aria-hidden className="size-5" />
+        </span>
+        <div className="flex flex-col gap-1">
+          <CardTitle className="text-xl">{title}</CardTitle>
+          <CardDescription className="text-pretty">{text}</CardDescription>
+        </div>
+      </CardHeader>
+      <CardFooter className="gap-2 pt-2">
         {children}
         <Button variant={children ? 'outline' : 'default'} asChild>
           <Link to="/dashboard">Go to your links</Link>
         </Button>
-      </div>
-    </div>
+      </CardFooter>
+    </Card>
   )
 }
 
@@ -63,19 +70,30 @@ export function RouteError({ reset }: ErrorComponentProps) {
 
 export function DashboardSkeleton() {
   return (
-    <div role="status" className="mx-auto grid max-w-6xl gap-5 p-6">
+    <div role="status" className="mx-auto flex w-full max-w-6xl flex-col gap-5 py-2">
       <span className="sr-only">Loading dashboard</span>
-      <Skeleton className="h-8 w-40 rounded" />
-      <Skeleton className="h-16 rounded-xl" />
-      {[0, 1, 2, 3].map((i) => (
-        <div key={i} className="flex items-center gap-4 border-b pb-4">
-          <Skeleton className="size-10 rounded-lg" />
-          <div className="grid flex-1 gap-2">
-            <Skeleton className="h-4 w-1/4 rounded" />
-            <Skeleton className="h-3 w-1/2 rounded" />
-          </div>
-        </div>
-      ))}
+      <div className="flex items-center justify-between">
+        <Skeleton className="h-7 w-36 rounded-md" />
+        <Skeleton className="h-9 w-28 rounded-md" />
+      </div>
+      <Skeleton className="h-14 w-full rounded-xl" />
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {[0, 1, 2, 3].map((i) => (
+          <Skeleton key={i} className="h-24 rounded-xl" />
+        ))}
+      </div>
+      <Card className="gap-0 divide-y py-0">
+        {[0, 1, 2, 3].map((i) => (
+          <CardContent key={i} className="flex items-center gap-4 py-4">
+            <Skeleton className="size-9 rounded-lg" />
+            <div className="flex flex-1 flex-col gap-2">
+              <Skeleton className="h-4 w-1/4 rounded" />
+              <Skeleton className="h-3 w-1/2 rounded" />
+            </div>
+            <Skeleton className="h-5 w-16 rounded-full" />
+          </CardContent>
+        ))}
+      </Card>
     </div>
   )
 }

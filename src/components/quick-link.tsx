@@ -1,10 +1,9 @@
 import { InputGroup, InputGroupAddon, InputGroupInput } from './ui/input-group'
 import { Spinner } from './ui/spinner'
 import { useEffect, useRef, useState } from 'react'
-import { Plus, QrCode, SlidersHorizontal, X } from 'lucide-react'
+import { Check, Link2, Plus, QrCode, SlidersHorizontal, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { createLink, type SafeLink } from '~/lib/links'
-import { BrandMark } from './auth-shell'
 import { CopyLink, ShareLink, useShortBase } from './link-tools'
 import { Button } from './ui/button'
 import { StatusBadge, linkState } from './link-status'
@@ -28,17 +27,22 @@ export function QuickLink({
 }) {
   const host = useShortBase().replace(/^https?:\/\//, '')
   const [busy, setBusy] = useState(false)
-  const style = 'quick-link flex flex-wrap items-center gap-2 rounded-xl border bg-card p-2.5 sm:p-3'
+  const style = 'quick-link flex flex-wrap items-center gap-2 rounded-xl border bg-card p-2 sm:px-3 sm:py-2.5'
   if (result)
     return (
-      <div key={result.id} className={style + ' shortened'}>
-        <BrandMark className="size-10 max-sm:hidden" />
+      <div key={result.id} className={style + ' shortened border-emerald-500/30'}>
+        <span
+          aria-hidden
+          className="hidden size-9 shrink-0 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-600 sm:flex dark:text-emerald-400"
+        >
+          <Check className="size-4" />
+        </span>
         <div role="status" className="min-w-0 flex-1">
           <div
-            className="flex font-mono text-sm font-semibold text-primary sm:text-base"
+            className="flex font-mono text-sm font-semibold text-foreground sm:text-base"
             title={`${host}/${result.code}`}
           >
-            <span className="truncate">{host}</span>
+            <span className="truncate text-muted-foreground font-normal">{host}</span>
             <span className="max-w-full truncate shrink-0">/{result.code}</span>
           </div>
           <div className="truncate text-xs text-muted-foreground">{result.url}</div>
@@ -46,17 +50,17 @@ export function QuickLink({
         <div className="max-sm:hidden">
           <StatusBadge state={linkState(result)} />
         </div>
-        <div className="flex w-full flex-wrap gap-2 sm:w-auto max-sm:[&_button]:min-w-0 max-sm:[&_button]:px-2">
+        <div className="flex w-full flex-wrap items-center gap-1.5 sm:w-auto max-sm:[&_button]:min-w-0 max-sm:[&_button]:px-2">
           <CopyLink primary code={result.code} />
-          <Button variant="outline" onClick={() => onQr(result.code)}>
-            <QrCode />
+          <Button variant="outline" size="sm" onClick={() => onQr(result.code)}>
+            <QrCode data-icon="inline-start" />
             <span className="max-sm:sr-only">QR code</span>
           </Button>
           <ShareLink code={result.code} />
           <Button
             variant="ghost"
-            size="icon"
-            className="max-sm:ml-auto"
+            size="icon-sm"
+            className="max-sm:ml-auto text-muted-foreground"
             aria-label="Shorten another URL"
             onClick={() => {
               setResult()
@@ -87,49 +91,38 @@ export function QuickLink({
         }
       }}
     >
-      <InputGroup className="h-10 min-w-0 flex-1 border-0 shadow-none">
-        <InputGroupAddon className="max-sm:hidden">
-          <svg
-            viewBox="0 0 56 32"
-            aria-hidden
-            className="ml-1 hidden h-7 w-11 sm:block"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <path d="M6 3H38a8 8 0 1 1 0 16H15a2 2 0 1 0 0 4H43" opacity=".38" />
-            <path d="M6 9H38a2 2 0 1 1 0 4H15a8 8 0 1 0 0 16H43" opacity=".38" />
-            <path d="M6 6h32a5 5 0 0 1 0 10H15a5 5 0 0 0 0 10h36m-4-4 4 4-4 4" />
-          </svg>
+      <InputGroup className="h-9 min-w-0 flex-1 border-0 shadow-none">
+        <InputGroupAddon className="max-sm:hidden pl-1">
+          <Link2 aria-hidden className="size-4 text-muted-foreground" />
         </InputGroupAddon>
         <InputGroupInput
           id="quick-url"
-          className="h-10 min-w-0 flex-1 px-2 text-base outline-none placeholder:text-muted-foreground"
+          className="h-9 min-w-0 flex-1 px-2 text-sm outline-none placeholder:text-muted-foreground"
           type="url"
           required
           maxLength={2048}
           value={url}
           onChange={(e) => setUrl(e.target.value)}
           disabled={busy}
-          placeholder="Paste URL"
+          placeholder="Paste a long URL to shorten…"
           aria-label="Long URL"
         />
       </InputGroup>
       <Button
         variant="ghost"
+        size="sm"
         type="button"
         disabled={busy}
         onClick={onOptions}
         aria-label="Link options"
-        className="h-10 px-2 text-muted-foreground"
+        className="text-muted-foreground"
       >
-        <SlidersHorizontal />
+        <SlidersHorizontal data-icon="inline-start" />
         <span className="hidden sm:inline">Options</span>
       </Button>
-      <Button className="h-10 px-3 sm:px-6" disabled={busy}>
-        {busy && <Spinner data-icon="inline-start" />}Shorten
+      <Button size="sm" className="h-9 px-4" disabled={busy}>
+        {busy && <Spinner data-icon="inline-start" />}
+        Shorten
       </Button>
     </form>
   )
@@ -152,10 +145,10 @@ export function FloatingNewLink({ onNew }: { onNew: () => void }) {
     <div ref={marker} className="absolute bottom-0 h-px md:hidden">
       {visible && (
         <Button
-          className="motion-safe:animate-rise-in fixed right-4 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-30 h-12 rounded-full px-5 shadow-lg"
+          className="motion-safe:animate-rise-in fixed right-4 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-30 h-11 rounded-full px-5 shadow-lg"
           onClick={onNew}
         >
-          <Plus />
+          <Plus data-icon="inline-start" />
           New link
         </Button>
       )}

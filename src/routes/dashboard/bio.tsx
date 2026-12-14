@@ -1,3 +1,12 @@
+import { Badge } from '~/components/ui/badge'
+import {
+  Breadcrumb,
+  BreadcrumbItem,
+  BreadcrumbLink,
+  BreadcrumbList,
+  BreadcrumbPage,
+  BreadcrumbSeparator,
+} from '~/components/ui/breadcrumb'
 import { Field, FieldLabel, FieldDescription } from '~/components/ui/field'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '~/components/ui/input-group'
 import { ToggleGroup, ToggleGroupItem } from '~/components/ui/toggle-group'
@@ -110,29 +119,39 @@ function Editor() {
     }
   }
   return (
-    <div className="grid min-w-0 gap-5">
-      <a
-        className="flex w-fit items-center gap-2 text-sm text-muted-foreground hover:text-foreground"
-        href={'/dashboard/tools?org=' + encodeURIComponent(org)}
-      >
-        <ArrowLeft className="size-4" />
-        All tools
-      </a>
+    <div className="flex min-w-0 flex-col gap-6">
+      <Breadcrumb>
+        <BreadcrumbList>
+          <BreadcrumbItem>
+            <BreadcrumbLink href={'/dashboard/tools?org=' + encodeURIComponent(org)}>Tools</BreadcrumbLink>
+          </BreadcrumbItem>
+          <BreadcrumbSeparator />
+          <BreadcrumbItem>
+            <BreadcrumbPage>Link in bio</BreadcrumbPage>
+          </BreadcrumbItem>
+        </BreadcrumbList>
+      </Breadcrumb>
       <div className="flex flex-wrap items-center justify-between gap-3 max-lg:contents">
-        <div>
-          <h1 className="text-3xl font-semibold tracking-tight">Link in bio</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
+        <div className="flex flex-col gap-1">
+          <div className="flex items-center gap-2.5">
+            <h1 className="text-2xl font-semibold tracking-tight sm:text-[1.65rem]">Link in bio</h1>
+            <Badge variant={page?.live ? 'secondary' : 'outline'} className="gap-1.5 font-normal">
+              <span className={'size-1.5 rounded-full ' + (page?.live ? 'bg-emerald-500' : 'bg-muted-foreground')} />
+              {page?.live ? 'Published' : 'Draft'}
+            </Badge>
+          </div>
+          <p className="text-sm text-muted-foreground">
             One page for all your social profiles, projects and updates.
           </p>
         </div>
-        <div className="flex flex-wrap gap-2 max-lg:sticky max-lg:top-16 max-lg:z-20 max-lg:bg-sidebar max-lg:py-2 max-sm:*:flex-1 max-sm:*:px-2">
-          <Button variant="outline" className="lg:hidden" onClick={() => show(!preview)}>
+        <div className="flex flex-wrap gap-2 max-lg:sticky max-lg:top-13 max-lg:z-20 max-lg:border-b max-lg:bg-background/90 max-lg:py-2 max-lg:backdrop-blur-md max-sm:*:flex-1 max-sm:*:px-2">
+          <Button variant="outline" size="sm" className="h-9 lg:hidden" onClick={() => show(!preview)}>
             {preview ? 'Edit' : 'Preview'}
           </Button>
-          <Button variant="outline" disabled={busy || !addressReady} onClick={() => submit('save')}>
+          <Button variant="outline" size="sm" className="h-9" disabled={busy || !addressReady} onClick={() => submit('save')}>
             Save draft
           </Button>
-          <Button disabled={busy || !addressReady} onClick={() => submit('publish')}>
+          <Button size="sm" className="h-9" disabled={busy || !addressReady} onClick={() => submit('publish')}>
             {page?.live ? 'Publish changes' : 'Publish'}
           </Button>
         </div>
@@ -236,11 +255,7 @@ function Editor() {
         <fieldset disabled={busy} className={(preview ? 'hidden ' : 'grid ') + 'min-w-0 gap-5 text-sm lg:grid'}>
           <div className="grid min-w-0 grid-cols-1 gap-4 rounded-xl border bg-card p-3 sm:p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-base font-semibold">Profile</h2>
-              <span className="flex items-center gap-2 text-muted-foreground">
-                <span className={'size-2 rounded-full ' + (page?.live ? 'bg-emerald-500' : 'bg-muted-foreground')} />
-                {page?.live ? 'Published' : 'Private draft'}
-              </span>
+              <h2 className="text-sm font-semibold">Profile</h2>
             </div>
             <Field>
               <FieldLabel htmlFor="bio-handle">
@@ -275,14 +290,16 @@ function Editor() {
               )}
             </Field>
             {page?.live && (
-              <div className="flex flex-wrap items-center gap-4 text-primary">
-                <a href={url} target="_blank" rel="noopener" className="flex items-center gap-1">
-                  <ExternalLink size={15} />
-                  View page
-                </a>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button variant="outline" size="sm" asChild>
+                  <a href={url} target="_blank" rel="noopener">
+                    <ExternalLink data-icon="inline-start" />
+                    View page
+                  </a>
+                </Button>
                 <Button
-                  variant="ghost"
-                  className="flex cursor-pointer items-center gap-1"
+                  variant="outline"
+                  size="sm"
                   onClick={async () => {
                     try {
                       await navigator.clipboard.writeText(url)
@@ -292,12 +309,13 @@ function Editor() {
                     }
                   }}
                 >
-                  <Copy size={15} />
+                  <Copy data-icon="inline-start" />
                   Copy URL
                 </Button>
                 <Button
                   variant="ghost"
-                  className="ml-auto cursor-pointer text-muted-foreground"
+                  size="sm"
+                  className="ml-auto text-muted-foreground"
                   onClick={() => submit('unpublish')}
                 >
                   Unpublish
@@ -536,14 +554,18 @@ function Editor() {
         <aside
           className={
             (preview ? 'block ' : 'hidden ') +
-            'min-w-0 overflow-hidden rounded-3xl border shadow-sm lg:sticky lg:top-20 lg:block'
+            'min-w-0 overflow-hidden rounded-[2rem] border-4 border-foreground/10 bg-card shadow-lg lg:sticky lg:top-20 lg:block'
           }
           aria-label="Live preview"
         >
-          <label className="block bg-card p-3 text-xs">
-            Preview at local time{' '}
+          <div className="flex items-center justify-between border-b bg-muted/40 px-4 py-2.5">
+            <span className="text-[11px] font-medium text-muted-foreground">Live preview</span>
+            <span className="font-mono text-[11px] text-muted-foreground">/bio/{handle || 'handle'}</span>
+          </div>
+          <label className="flex flex-col gap-1.5 border-b bg-card px-4 py-3 text-xs text-muted-foreground">
+            <span className="font-medium text-foreground">Preview at local time</span>
             {next && (
-              <span className="block">
+              <span>
                 Next change · <LocalTime value={next} />
               </span>
             )}

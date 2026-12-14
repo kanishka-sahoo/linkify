@@ -3,7 +3,7 @@ import { genericOAuth } from 'better-auth/plugins'
 import { sql } from 'drizzle-orm'
 import { betterAuth } from 'better-auth'
 import { drizzleAdapter } from 'better-auth/adapters/drizzle'
-import { twoFactor, username } from 'better-auth/plugins'
+import { multiSession, twoFactor, username } from 'better-auth/plugins'
 import { passkey } from '@better-auth/passkey'
 import { db } from './db'
 import { user } from './schema'
@@ -15,7 +15,16 @@ import { GUEST_READ_ONLY, isGuest } from './account-policy'
 
 /** The only auth endpoints a signed-in guest may call; see isGuest(). */
 function guestMayCall(path: string) {
-  return path === '/get-session' || path === '/sign-out' || path.startsWith('/sign-in/')
+  return (
+    path === '/get-session' ||
+    path === '/sign-out' ||
+    path.startsWith('/sign-in/') ||
+    path === '/passkey/generate-authenticate-options' ||
+    path === '/passkey/verify-authentication' ||
+    path === '/multi-session/list-device-sessions' ||
+    path === '/multi-session/set-active' ||
+    path === '/multi-session/revoke'
+  )
 }
 
 function secretMatches(provided: string | null, expected: string | undefined) {
@@ -92,6 +101,7 @@ export const auth = betterAuth({
       // 'admin' | 'user' | 'guest' — first account created becomes admin; only
       // admins can create accounts after that (enforced in the hook below).
       role: { type: 'string', defaultValue: 'user', input: false },
+      mustEnrollTwoFactor: { type: 'boolean', defaultValue: false, input: false },
       mustChangePassword: { type: 'boolean', defaultValue: false, input: false },
       bootstrapOwner: { type: 'boolean', defaultValue: false, input: false },
       deactivatedAt: { type: 'date', required: false, input: false },
@@ -187,7 +197,10 @@ export const auth = betterAuth({
   },
   plugins: [
     oidc,
+    // Register twoFactor before multiSession so pending 2FA challenges do not
+    // create stale multi-session device cookies before verification completes.
     twoFactor(),
+    multiSession({ maximumSessions: 5 }),
     // Usernames can't contain '@', so the login form tells them apart from emails.
     username(),
     passkey({
@@ -241,6 +254,14 @@ export const auth = betterAuth({
             throw new Error('Only an admin can create accounts')
           }
           return { data: { ...userData, mustChangePassword: true } }
+        },
+      },
+      update: {
+        before: async (userData) => {
+          if (userData.twoFactorEnabled === true) {
+            return { data: { ...userData, mustEnrollTwoFactor: false } }
+          }
+          return { data: userData }
         },
       },
     },

@@ -15,12 +15,12 @@ export function PageHeader({
   className?: string
 }) {
   return (
-    <header className={cn('flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between', className)}>
-      <div className="grid min-w-0 gap-1">
-        <h1 className="text-3xl font-semibold tracking-[-0.04em]">{title}</h1>
+    <header className={cn('flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between', className)}>
+      <div className="flex min-w-0 flex-col gap-1">
+        <h1 className="text-2xl font-semibold tracking-tight text-foreground sm:text-[1.65rem]">{title}</h1>
         {description && <p className="text-sm text-muted-foreground">{description}</p>}
       </div>
-      {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
+      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </header>
   )
 }
@@ -30,18 +30,32 @@ export function Stat({
   label,
   value,
   hint,
+  icon,
+  children,
   className,
 }: {
   label: ReactNode
-  value: number
+  value: number | string
   hint?: ReactNode
+  icon?: ReactNode
+  children?: ReactNode
   className?: string
 }) {
   return (
-    <div className={cn('grid content-start gap-1 bg-card p-4 sm:p-5', className)}>
-      <div className="text-sm font-medium text-muted-foreground">{label}</div>
-      <div className="text-3xl font-semibold tracking-[-0.04em] tabular-nums">{value.toLocaleString('en-US')}</div>
-      {hint && <div className="text-xs text-muted-foreground">{hint}</div>}
+    <div className={cn('flex flex-col justify-between gap-2 bg-card p-4 sm:px-5 sm:py-4', className)}>
+      <div className="flex items-center justify-between gap-2 text-xs font-medium text-muted-foreground">
+        <span>{label}</span>
+        {icon}
+      </div>
+      <div className="flex items-end justify-between gap-3">
+        <div className="flex flex-col gap-0.5">
+          <div className="text-2xl font-semibold tracking-tight tabular-nums text-foreground">
+            {typeof value === 'number' ? value.toLocaleString('en-US') : value}
+          </div>
+          {hint && <div className="text-xs text-muted-foreground">{hint}</div>}
+        </div>
+        {children}
+      </div>
     </div>
   )
 }
@@ -50,7 +64,10 @@ export function StatGrid({ label, className, children }: { label: string; classN
   return (
     <section
       aria-label={label}
-      className={cn('grid grid-cols-2 gap-px overflow-hidden rounded-xl border bg-border shadow-sm', className)}
+      className={cn(
+        'grid grid-cols-2 gap-px overflow-hidden rounded-xl border bg-border shadow-2xs lg:grid-cols-4',
+        className,
+      )}
     >
       {children}
     </section>
@@ -76,14 +93,14 @@ export function Panel({
   return (
     <Card className={cn('gap-0 py-0', className)}>
       {(title || actions) && (
-        <CardHeader className="flex flex-wrap items-start justify-between gap-3 border-b p-5">
-          <div className="grid min-w-0 gap-1">
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 border-b px-5 py-4">
+          <div className="flex min-w-0 flex-col gap-0.5">
             {title && (
-              <CardTitle>
+              <CardTitle className="text-sm font-semibold tracking-tight">
                 <h2>{title}</h2>
               </CardTitle>
             )}
-            {description && <CardDescription>{description}</CardDescription>}
+            {description && <CardDescription className="text-xs">{description}</CardDescription>}
           </div>
           {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
         </CardHeader>

@@ -1,9 +1,10 @@
 import { createServerFn } from '@tanstack/react-start'
 import { getRequestHeaders } from '@tanstack/react-start/server'
-import { and, asc, count, eq, inArray, isNull, notInArray, sql } from 'drizzle-orm'
+import { and, asc, count, eq, inArray, isNull, ne, notInArray, sql } from 'drizzle-orm'
+import { hashPassword } from 'better-auth/crypto'
 import { auth } from './auth'
 import { db } from './db'
-import { guestAccess, links, session as sessionTable, user } from './schema'
+import { account as accountTable, guestAccess, links, session as sessionTable, twoFactor as twoFactorTable, user } from './schema'
 import { auditEvent } from './audit'
 import { accountRestriction, isGuest } from './account-policy'
 
@@ -38,7 +39,17 @@ async function activeAdminCount() {
 
 async function findUser(id: string) {
   const [target] = await db
-    .select({ role: user.role, deactivatedAt: user.deactivatedAt })
+    .select({
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      username: user.username,
+      role: user.role,
+      twoFactorEnabled: user.twoFactorEnabled,
+      mustEnrollTwoFactor: user.mustEnrollTwoFactor,
+      mustChangePassword: user.mustChangePassword,
+      deactivatedAt: user.deactivatedAt,
+    })
     .from(user)
     .where(eq(user.id, id))
   if (!target) throw new Error('User not found')
@@ -62,9 +73,12 @@ export const listUsers = createServerFn({ method: 'GET' }).handler(async () => {
       username: user.displayUsername,
       role: user.role,
       twoFactorEnabled: user.twoFactorEnabled,
+      mustEnrollTwoFactor: user.mustEnrollTwoFactor,
+      mustChangePassword: user.mustChangePassword,
       deactivatedAt: user.deactivatedAt,
       createdAt: user.createdAt,
       linkCount: sql<number>`(select count(*)::int from ${links} where ${links.userId} = "user"."id")`,
+      sessionCount: sql<number>`(select count(*)::int from ${sessionTable} where ${sessionTable.userId} = "user"."id" and ${sessionTable.expiresAt} > now())`,
       guestOwnerIds: sql<string[]>`array(select ${guestAccess.ownerId} from ${guestAccess} where ${guestAccess.guestId} = "user"."id")`,
     })
     .from(user)
@@ -320,13 +334,16 @@ export const deleteUser = createServerFn({ method: 'POST' })
     if (target.role === 'admin' && !target.deactivatedAt) {
       throw new Error('Deactivate this admin before deleting their account')
     }
-    // One statement, so a failed delete can't leave links half-moved. The user
-    // delete cascades to sessions, accounts, API keys, passkeys and 2FA rows.
+    // One statement, so a failed delete can't leave links half-moved or sessions live.
+    // Explicitly revoke all sessions in the same CTE before removing the user
+    // (which also cascades to accounts, API keys, passkeys, OAuth grants, and 2FA rows).
     const result = await db.execute<{ count: number }>(sql`
       with moved as (
         update ${links} set user_id = ${me.id}, changed_by = ${me.id}, change_reason = 'Handover', updated_at = now()
         where ${links.userId} = ${data.id}
         returning 1
+      ), revoked as (
+        delete from ${sessionTable} where ${sessionTable.userId} = ${data.id}
       ), removed as (
         delete from ${user} where ${user.id} = ${data.id}
       )
@@ -342,6 +359,236 @@ export const deleteUser = createServerFn({ method: 'POST' })
       metadata: { linksTransferredTo: me.id, count: transferred },
     })
     return { ok: true, transferred }
+  })
+
+const USERNAME_RE = /^[A-Za-z0-9_.]{3,30}$/
+
+/** Update a user's profile details (name, email, username). Changing email signs them out everywhere. */
+export const updateUser = createServerFn({ method: 'POST' })
+  .validator((input: unknown) => {
+    if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Invalid input')
+    const value = input as Record<string, unknown>
+    const { id } = parseUserId(value)
+    if (typeof value.name !== 'string' || !value.name.trim() || value.name.trim().length > 100) {
+      throw new Error('Name is required (max 100 characters)')
+    }
+    if (typeof value.email !== 'string' || value.email.trim().length > 320 || !value.email.includes('@')) {
+      throw new Error('Valid email is required')
+    }
+    let username: string | null | undefined = undefined
+    if (value.username !== undefined) {
+      if (typeof value.username !== 'string') throw new Error('Invalid username')
+      const trimmed = value.username.trim()
+      if (trimmed === '') username = null
+      else if (!USERNAME_RE.test(trimmed)) {
+        throw new Error('Username must be 3–30 letters, numbers, underscores, or dots')
+      } else {
+        username = trimmed
+      }
+    }
+    return {
+      id,
+      name: value.name.trim(),
+      email: value.email.trim().toLowerCase(),
+      username,
+    }
+  })
+  .handler(async ({ data }) => {
+    const me = await requireAdmin()
+    const target = await findUser(data.id)
+
+    if (data.email !== target.email) {
+      const [existingEmail] = await db
+        .select({ id: user.id })
+        .from(user)
+        .where(and(eq(user.email, data.email), ne(user.id, data.id)))
+      if (existingEmail) throw new Error('That email address is already in use')
+    }
+
+    const nextUsernameLower = data.username === undefined ? undefined : data.username ? data.username.toLowerCase() : null
+    if (nextUsernameLower && nextUsernameLower !== target.username) {
+      const [existingUser] = await db
+        .select({ id: user.id })
+        .from(user)
+        .where(and(eq(user.username, nextUsernameLower), ne(user.id, data.id)))
+      if (existingUser) throw new Error('That username is already taken')
+    }
+
+    const emailChanged = data.email !== target.email
+    const revokeSessions = emailChanged && data.id !== me.id
+    const updateUsername = data.username !== undefined
+    await db.execute(sql`
+      with updated as (
+        update ${user}
+        set
+          name = ${data.name},
+          email = ${data.email},
+          email_verified = case when ${emailChanged} then false else email_verified end,
+          username = case when ${updateUsername} then ${nextUsernameLower ?? null} else username end,
+          display_username = case when ${updateUsername} then ${data.username ?? null} else display_username end,
+          updated_at = now()
+        where ${user.id} = ${data.id}
+        returning id
+      )
+      delete from ${sessionTable}
+      where ${revokeSessions} and ${sessionTable.userId} in (select id from updated)
+    `)
+
+    await auditEvent({
+      action: 'admin.user.updated',
+      actorUserId: me.id,
+      targetType: 'user',
+      targetId: data.id,
+      headers: getRequestHeaders(),
+      metadata: {
+        emailChanged,
+        ...(emailChanged ? { previousEmail: target.email, email: data.email } : {}),
+      },
+    })
+    return { ok: true, emailChanged }
+  })
+
+/** Require (or clear) mandatory 2FA enrollment on next login for a member account. */
+export const setRequireTwoFactor = createServerFn({ method: 'POST' })
+  .validator((input: unknown) => {
+    if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Invalid input')
+    const value = input as Record<string, unknown>
+    const { id } = parseUserId(value)
+    if (typeof value.required !== 'boolean') throw new Error('Invalid requirement value')
+    return { id, required: value.required }
+  })
+  .handler(async ({ data }) => {
+    const me = await requireAdmin()
+    if (data.id === me.id) throw new Error("You can't change your own 2FA requirement here")
+    const target = await findUser(data.id)
+    if (isGuest(target)) throw new Error("Guest accounts can't enroll two-factor authentication")
+    if (target.deactivatedAt) throw new Error('Reactivate this account first')
+    if (target.role === 'admin') throw new Error('Admins are always required to use two-factor authentication')
+    if (data.required && target.twoFactorEnabled) throw new Error('This account already has two-factor authentication enabled')
+
+    await db.execute(sql`
+      with updated as (
+        update ${user}
+        set must_enroll_two_factor = ${data.required}, updated_at = now()
+        where ${user.id} = ${data.id}
+        returning id
+      )
+      delete from ${sessionTable}
+      where ${data.required} and ${sessionTable.userId} in (select id from updated)
+    `)
+
+    await auditEvent({
+      action: 'admin.user.require_2fa_changed',
+      actorUserId: me.id,
+      targetType: 'user',
+      targetId: data.id,
+      headers: getRequestHeaders(),
+      metadata: { required: data.required },
+    })
+    return { ok: true }
+  })
+
+/** Reset 2FA for a locked-out user, sign them out everywhere, and require re-enrollment on next login. */
+export const resetUserTwoFactor = createServerFn({ method: 'POST' })
+  .validator(parseUserId)
+  .handler(async ({ data }) => {
+    const me = await requireAdmin()
+    if (data.id === me.id) throw new Error('Manage your own two-factor authentication in Account settings')
+    const target = await findUser(data.id)
+    if (isGuest(target)) throw new Error('Guest accounts do not use two-factor authentication')
+    if (!target.twoFactorEnabled) throw new Error('Two-factor authentication is already off for this account')
+
+    await db.execute(sql`
+      with removed_totp as (
+        delete from ${twoFactorTable} where ${twoFactorTable.userId} = ${data.id}
+      ), updated as (
+        update ${user}
+        set two_factor_enabled = false, must_enroll_two_factor = true, updated_at = now()
+        where ${user.id} = ${data.id}
+        returning id
+      )
+      delete from ${sessionTable} where ${sessionTable.userId} in (select id from updated)
+    `)
+
+    await auditEvent({
+      action: 'admin.user.two_factor_reset',
+      actorUserId: me.id,
+      targetType: 'user',
+      targetId: data.id,
+      headers: getRequestHeaders(),
+    })
+    return { ok: true }
+  })
+
+/** Set a new temporary password for a user, require a password change on next login, and revoke all sessions. */
+export const forcePasswordReset = createServerFn({ method: 'POST' })
+  .validator((input: unknown) => {
+    if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Invalid input')
+    const value = input as Record<string, unknown>
+    const { id } = parseUserId(value)
+    if (typeof value.password !== 'string' || value.password.length < 12 || value.password.length > 128) {
+      throw new Error('Password must be between 12 and 128 characters')
+    }
+    return { id, password: value.password }
+  })
+  .handler(async ({ data }) => {
+    const me = await requireAdmin()
+    if (data.id === me.id) throw new Error('Change your own password in Account settings')
+    const target = await findUser(data.id)
+    if (target.deactivatedAt) throw new Error('Reactivate this account before resetting its password')
+
+    const hashed = await hashPassword(data.password)
+    const requireChange = !isGuest(target)
+    const result = await db.execute<{ count: number }>(sql`
+      with updated_account as (
+        update ${accountTable}
+        set password = ${hashed}, updated_at = now()
+        where ${accountTable.userId} = ${data.id} and ${accountTable.providerId} = 'credential'
+        returning user_id
+      ), updated_user as (
+        update ${user}
+        set must_change_password = case when ${requireChange} then true else must_change_password end, updated_at = now()
+        where ${user.id} in (select user_id from updated_account)
+        returning id
+      ), revoked as (
+        delete from ${sessionTable}
+        where ${sessionTable.userId} in (select user_id from updated_account)
+      )
+      select count(*)::int as count from updated_account
+    `)
+    if ((result.rows[0]?.count ?? 0) === 0) throw new Error('This account does not have a password login')
+
+    await auditEvent({
+      action: 'admin.user.password_reset',
+      actorUserId: me.id,
+      targetType: 'user',
+      targetId: data.id,
+      headers: getRequestHeaders(),
+    })
+    return { ok: true }
+  })
+
+/** Force sign out a user from all active sessions immediately. */
+export const revokeUserSessions = createServerFn({ method: 'POST' })
+  .validator(parseUserId)
+  .handler(async ({ data }) => {
+    const me = await requireAdmin()
+    if (data.id === me.id) throw new Error('Manage your own sessions in Account settings')
+    await findUser(data.id)
+    const revoked = await db
+      .delete(sessionTable)
+      .where(eq(sessionTable.userId, data.id))
+      .returning({ id: sessionTable.id })
+
+    await auditEvent({
+      action: 'admin.user.sessions_revoked',
+      actorUserId: me.id,
+      targetType: 'user',
+      targetId: data.id,
+      headers: getRequestHeaders(),
+      metadata: { count: revoked.length },
+    })
+    return { ok: true, count: revoked.length }
   })
 
 export const instanceSummary = createServerFn({ method: 'GET' }).handler(async () => {

@@ -5,8 +5,9 @@ import { getBootstrap } from '~/lib/session'
 import { authClient } from '~/lib/auth-client'
 import { Button } from '~/components/ui/button'
 import { Input } from '~/components/ui/input'
+import { Badge } from '~/components/ui/badge'
 import { PasswordInput } from '~/components/password-input'
-import { Field, FieldLabel, FieldGroup } from '~/components/ui/field'
+import { Field, FieldDescription, FieldLabel, FieldGroup } from '~/components/ui/field'
 import { Spinner } from '~/components/ui/spinner'
 import { AuthCard, AuthShell, HostPanel, hostOf } from '~/components/auth-shell'
 
@@ -52,64 +53,78 @@ function SetupPage() {
     <AuthShell aside={<HostPanel host={host} />}>
       <AuthCard
         title="Set up Linkify"
-        description="Create the administrator account. You only do this once."
-        footer="After this, you can add members and guests from the Users page."
+        description="Create the administrator account for this instance. You only do this once."
+        footer="After this, you can add members and guests from Administration."
       >
-        <p className="-mt-4 mb-6 text-pretty text-sm text-muted-foreground">
-          Links will start with <span className="font-medium text-foreground">{host ?? 'your domain'}/</span>. Check{' '}
-          <code className="font-mono">APP_BASE_URL</code> before sharing your first link.
-        </p>
+        <div className="mb-6 flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-lg border bg-muted/40 px-3 py-2.5 text-xs text-muted-foreground">
+          <Badge variant="secondary" className="font-mono text-[11px]">
+            {host ?? 'your-domain'}/
+          </Badge>
+          <span>
+            Check <code className="font-mono text-foreground">APP_BASE_URL</code> before sharing.
+          </span>
+        </div>
         <form onSubmit={onSubmit}>
           <FieldGroup>
-            <Field className="gap-2 rounded-xl border-2 border-primary/25 bg-accent/50 p-4">
+            <Field className="rounded-xl border bg-muted/30 p-3.5">
               <FieldLabel htmlFor="setup-secret">Setup secret</FieldLabel>
               <PasswordInput
                 id="setup-secret"
                 value={setupSecret}
                 onChange={(e) => setSetupSecret(e.target.value)}
                 autoComplete="off"
-                className="h-11 bg-background"
+                className="h-10 bg-background"
                 autoFocus
                 required
               />
-              <p className="text-xs text-muted-foreground">
-                Enter <code className="font-mono">SETUP_SECRET</code> from your deployment settings.
-              </p>
+              <FieldDescription>
+                Enter <code className="font-mono text-foreground">SETUP_SECRET</code> from your deployment settings.
+              </FieldDescription>
             </Field>
-            <h2 className="mt-2 text-sm font-semibold">Administrator account</h2>
-            <Field className="gap-2">
+            <p className="pt-1 text-xs font-medium uppercase tracking-wider text-muted-foreground">
+              Administrator account
+            </p>
+            <Field>
               <FieldLabel htmlFor="name">Name</FieldLabel>
-              <Input id="name" className="h-11" value={name} onChange={(e) => setName(e.target.value)} required />
+              <Input
+                id="name"
+                className="h-10"
+                placeholder="Alex Rivera"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                required
+              />
             </Field>
-            <Field className="gap-2">
+            <Field>
               <FieldLabel htmlFor="email">Email</FieldLabel>
               <Input
                 id="email"
                 type="email"
                 autoComplete="email"
-                className="h-11"
+                placeholder="alex@company.com"
+                className="h-10"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 required
               />
             </Field>
-            <Field className="gap-2">
+            <Field>
               <FieldLabel htmlFor="password">Password</FieldLabel>
               <PasswordInput
                 id="password"
                 autoComplete="new-password"
                 minLength={12}
                 maxLength={128}
-                className="h-11"
+                className="h-10"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 required
               />
-              <p className="text-xs text-muted-foreground">At least 12 characters.</p>
+              <FieldDescription>At least 12 characters.</FieldDescription>
             </Field>
-            <Button type="submit" className="h-11" disabled={loading}>
+            <Button type="submit" className="h-10 w-full" disabled={loading}>
               {loading && <Spinner data-icon="inline-start" />}
-              {loading ? 'Creating…' : 'Create account'}
+              {loading ? 'Creating account…' : 'Create administrator'}
             </Button>
           </FieldGroup>
         </form>

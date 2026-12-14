@@ -123,8 +123,9 @@ export const getSettingsData = createServerFn({ method: 'GET' }).handler(async (
     twoFactorEnabled: Boolean(current.user.twoFactorEnabled),
     username: current.user.displayUsername ?? null,
     mustChangePassword: Boolean(current.user.mustChangePassword),
-    // Mirrors the dashboard guard: admins can't leave settings until they enroll TOTP.
-    twoFactorRequired: current.user.role === 'admin' && !current.user.twoFactorEnabled,
+    // Mirrors the dashboard guard: admins and accounts with forced 2FA can't leave settings until they enroll TOTP.
+    twoFactorRequired:
+      (current.user.role === 'admin' || Boolean(current.user.mustEnrollTwoFactor)) && !current.user.twoFactorEnabled,
   }
 })
 

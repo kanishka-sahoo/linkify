@@ -154,14 +154,16 @@ export function LinkCommands({
     <>
       <Button
         variant="outline"
+        size="sm"
         aria-label="Commands"
         title="Commands (Ctrl or ⌘ K)"
         onClick={show}
-        className="hidden text-muted-foreground px-3 md:inline-flex"
+        className="hidden h-9 gap-2 px-3 text-muted-foreground md:inline-flex"
       >
-        Commands{' '}
-        <Kbd className="inline-flex items-center gap-0.5 rounded border bg-card px-1.5 py-0.5 text-xs text-muted-foreground">
-          {mac ? <CommandIcon className="size-3!" /> : 'Ctrl '}K
+        <Search className="size-3.5" aria-hidden />
+        <span>Commands</span>
+        <Kbd className="inline-flex items-center gap-0.5 rounded border bg-muted/60 px-1.5 py-0.5 text-[11px] text-muted-foreground">
+          {mac ? <CommandIcon className="size-2.5!" /> : 'Ctrl '}K
         </Kbd>
       </Button>
       <CommandDialog

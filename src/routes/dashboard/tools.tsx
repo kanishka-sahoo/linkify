@@ -1,6 +1,14 @@
 import { PageHeader } from '~/components/page-header'
 import { DashboardSkeleton } from '~/components/route-status'
 import { Badge } from '~/components/ui/badge'
+import {
+  Breadcrumb,
+  BreadcrumbItem,
+  BreadcrumbLink,
+  BreadcrumbList,
+  BreadcrumbPage,
+  BreadcrumbSeparator,
+} from '~/components/ui/breadcrumb'
 import { Alert, AlertDescription } from '~/components/ui/alert'
 import { Empty, EmptyTitle } from '~/components/ui/empty'
 import { InputGroup, InputGroupInput, InputGroupAddon } from '~/components/ui/input-group'
@@ -56,10 +64,10 @@ const tools = [
   ['plugins', 'Themes & templates', 'Install colors and QR designs.', Palette],
   ['apps', 'Connected apps', 'Save links from your browser and mobile apps.', Plug],
 ] as const
-const box = 'grid min-w-0 grid-cols-1 content-start gap-4 rounded-xl border bg-card p-5 shadow-sm'
+const box = 'flex min-w-0 flex-col gap-4 rounded-xl border bg-card p-5 shadow-2xs'
 const line = 'flex flex-wrap items-center gap-2'
-const field = 'w-full min-w-0 max-w-full rounded-lg border bg-background p-2 text-sm'
-const muted = 'text-sm text-muted-foreground'
+const field = 'w-full min-w-0 max-w-full rounded-lg border bg-background p-2.5 text-sm'
+const muted = 'text-xs text-muted-foreground'
 type Row = Record<string, any>
 type Data = {
   connector: string | null
@@ -122,10 +130,12 @@ function Tools() {
   const path = (tool = '') => '/dashboard/tools?' + new URLSearchParams({ org, tool })
   if (!data)
     return error ? (
-      <Alert variant="destructive">
+      <Alert variant="destructive" className="flex flex-wrap items-center justify-between gap-4">
         <AlertDescription>{error}</AlertDescription>
         <Button
           variant="outline"
+          size="sm"
+          className="text-foreground"
           onClick={() => {
             warn('')
             void load()
@@ -160,18 +170,19 @@ function Tools() {
   )
   if (!selected)
     return (
-      <section className="grid gap-6">
+      <section className="flex flex-col gap-6">
         <PageHeader
           title="Tools"
+          description="Extend your links with bio pages, QR Studio, campaigns, workflows, and more."
           actions={
-            <InputGroup className="sm:w-72">
+            <InputGroup className="bg-card sm:w-72">
               <InputGroupAddon>
                 <Search aria-hidden />
               </InputGroupAddon>
               <InputGroupInput
                 type="search"
                 aria-label="Find a tool"
-                placeholder="Find a tool"
+                placeholder="Search tools…"
                 value={term}
                 onChange={(e) => setTerm(e.target.value)}
               />
@@ -179,21 +190,21 @@ function Tools() {
           }
         />
         {!results.length && (
-          <Empty>
+          <Empty className="rounded-xl border bg-card py-14">
             <EmptyTitle>No tools match your search</EmptyTitle>
-            <Button variant="outline" onClick={() => setTerm('')}>
+            <Button variant="outline" size="sm" onClick={() => setTerm('')}>
               Clear search
             </Button>
           </Empty>
         )}
-        <div className="gap-8 md:columns-2">
+        <div className="flex flex-col gap-8">
           {groups.map(([group, keys]) => {
             const entries = keys.flatMap((key) => results.filter(([id]) => id === key))
             if (!entries.length) return null
             return (
-              <section key={group} data-category={group} className="mb-6 min-w-0 break-inside-avoid">
-                <h2 className="mb-2 font-semibold">{group}</h2>
-                <div className="divide-y overflow-hidden rounded-xl border bg-card">
+              <section key={group} data-category={group} className="flex min-w-0 flex-col gap-3">
+                <h2 className="text-xs font-medium uppercase tracking-wider text-muted-foreground">{group}</h2>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
                   {entries.map(([key, title, desc, Icon]) => {
                     const count = data.assets.filter(
                       (a) => a.kind === key || (key === 'plugins' && ['theme', 'qr'].includes(a.kind)),
@@ -202,26 +213,28 @@ function Tools() {
                       <a
                         key={key}
                         href={destinations[key] ?? path(key)}
-                        className="group flex items-center gap-3 p-4 transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
+                        className="group flex items-start gap-3.5 rounded-xl border bg-card p-4 shadow-2xs transition-all hover:border-foreground/20 hover:bg-accent/30 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
                       >
-                        <span className="tool-icon grid size-10 shrink-0 place-items-center rounded-lg">
-                          <Icon className="size-5" aria-hidden />
+                        <span className="tool-icon grid size-9 shrink-0 place-items-center rounded-lg">
+                          <Icon className="size-4" aria-hidden />
                         </span>
-                        <div className="min-w-0">
-                          <h3 className="text-sm font-semibold">
-                            {title}
-                            {count > 0 && (
-                              <Badge variant="secondary" className="ml-2">
-                                {count}
-                              </Badge>
-                            )}
-                          </h3>
-                          <p className={muted}>{desc}</p>
+                        <div className="flex min-w-0 flex-1 flex-col gap-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <h3 className="truncate text-sm font-medium text-foreground">
+                              {title}
+                              {count > 0 && (
+                                <Badge variant="secondary" className="ml-2 px-1.5 text-[11px] font-normal">
+                                  {count}
+                                </Badge>
+                              )}
+                            </h3>
+                            <ChevronRight
+                              className="size-4 shrink-0 text-muted-foreground/60 transition-transform group-hover:text-foreground motion-safe:group-hover:translate-x-0.5"
+                              aria-hidden
+                            />
+                          </div>
+                          <p className="text-xs leading-relaxed text-muted-foreground">{desc}</p>
                         </div>
-                        <ChevronRight
-                          className="ml-auto size-4 shrink-0 text-muted-foreground transition-transform group-hover:text-primary motion-safe:group-hover:translate-x-1"
-                          aria-hidden
-                        />
                       </a>
                     )
                   })}
@@ -472,15 +485,19 @@ function Tools() {
     preview = parameter(data.links.find((l) => l.id === link)?.url, type, sample)
   } catch {}
   return (
-    <section className="grid min-w-0 grid-cols-1 gap-6 text-sm [overflow-wrap:anywhere]">
-      <a href={path()} className={line + ' w-fit text-primary'}>
-        <ArrowLeft className="size-4" />
-        All tools
-      </a>
-      <div>
-        <h1 className="text-3xl font-semibold tracking-tight">{selected[1]}</h1>
-        <p className={muted + ' mt-2'}>{selected[2]}</p>
-      </div>
+    <section className="flex min-w-0 flex-col gap-6 text-sm [overflow-wrap:anywhere]">
+      <Breadcrumb>
+        <BreadcrumbList>
+          <BreadcrumbItem>
+            <BreadcrumbLink href={path()}>Tools</BreadcrumbLink>
+          </BreadcrumbItem>
+          <BreadcrumbSeparator />
+          <BreadcrumbItem>
+            <BreadcrumbPage>{selected[1]}</BreadcrumbPage>
+          </BreadcrumbItem>
+        </BreadcrumbList>
+      </Breadcrumb>
+      <PageHeader title={selected[1]} description={selected[2]} />
       {['site', 'health'].includes(tool) && (digest || data.email) && (
         <div className={line}>
           {digest ? (
