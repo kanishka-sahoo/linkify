@@ -9,11 +9,16 @@ import {
   ArrowRightLeft,
   Check,
   Eye,
+  KeyRound,
+  LogOut,
   MoreHorizontal,
+  Pencil,
   Plus,
   Search,
   ShieldAlert,
+  ShieldCheck,
   ShieldMinus,
+  ShieldOff,
   ShieldPlus,
   Trash2,
   UserCheck,
@@ -28,12 +33,19 @@ import {
   createUser,
   deactivateUser,
   deleteUser,
+  forcePasswordReset,
   listUsers,
   reactivateUser,
+  resetUserTwoFactor,
+  revokeUserSessions,
   setGuestAccess,
+  setRequireTwoFactor,
   setUserRole,
   takeOverLinks,
+  updateUser,
 } from '~/lib/users'
+import { Avatar, AvatarFallback } from '~/components/ui/avatar'
+import { InputGroup, InputGroupAddon, InputGroupInput } from '~/components/ui/input-group'
 import { Button } from '~/components/ui/button'
 import { Input } from '~/components/ui/input'
 import { PasswordInput } from '~/components/password-input'
@@ -246,6 +258,8 @@ function Accounts() {
   const [loading, setLoading] = useState(false)
   const [guestOpen, setGuestOpen] = useState(false)
   const [accessFor, setAccessFor] = useState<UserRow | null>(null)
+  const [editingUser, setEditingUser] = useState<UserRow | null>(null)
+  const [resetPasswordFor, setResetPasswordFor] = useState<UserRow | null>(null)
   // Deactivated accounts aren't offered; access a guest already has to one is kept as-is.
   const owners = users.filter((u) => u.role !== 'guest' && !u.deactivatedAt)
   const [ask, confirmDialog] = useConfirm()
@@ -370,6 +384,66 @@ function Accounts() {
     }
   }
 
+  async function toggleRequireTwoFactor(u: UserRow) {
+    const next = !u.mustEnrollTwoFactor
+    if (
+      next &&
+      (await ask({
+        title: `Require 2FA for ${u.email}?`,
+        description:
+          'They will be signed out immediately and must enroll an authenticator app before accessing Linkify on next login.',
+        action: 'Require 2FA',
+      })) === null
+    )
+      return
+    try {
+      await setRequireTwoFactor({ data: { id: u.id, required: next } })
+      toast.success(next ? '2FA enrollment required on next login' : '2FA requirement cleared')
+      router.invalidate()
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to update 2FA requirement')
+    }
+  }
+
+  async function resetTwoFactor(u: UserRow) {
+    if (
+      (await ask({
+        title: `Reset 2FA for ${u.email}?`,
+        description:
+          'Their existing authenticator app and backup codes will be removed, all sessions will be ended, and they must enroll a new authenticator on next login.',
+        action: 'Reset 2FA',
+        destructive: true,
+      })) === null
+    )
+      return
+    try {
+      await resetUserTwoFactor({ data: { id: u.id } })
+      toast.success('2FA reset; user must re-enroll on next login')
+      router.invalidate()
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to reset 2FA')
+    }
+  }
+
+  async function signOutSessions(u: UserRow) {
+    if (
+      (await ask({
+        title: `Sign out ${u.email} everywhere?`,
+        description: 'All active browser sessions for this account will be terminated immediately.',
+        action: 'Sign out everywhere',
+        destructive: true,
+      })) === null
+    )
+      return
+    try {
+      const { count } = await revokeUserSessions({ data: { id: u.id } })
+      toast.success(count === 0 ? 'No active sessions to end' : `Ended ${count} active session${count === 1 ? '' : 's'}`)
+      router.invalidate()
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to revoke sessions')
+    }
+  }
+
   const counts = useMemo(
     () => Object.fromEntries(FILTERS.map((f) => [f, users.filter(MATCH[f]).length])) as Record<Filter, number>,
     [users],
@@ -435,20 +509,18 @@ function Accounts() {
       )}
 
       <div className="flex flex-wrap gap-2 lg:flex-nowrap lg:items-center lg:justify-between lg:gap-3">
-        <div className="relative min-w-0 basis-full lg:max-w-sm lg:flex-1 lg:basis-auto lg:mr-auto">
-          <Search
-            aria-hidden
-            className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-          />
-          <Input
+        <InputGroup className="min-w-0 basis-full bg-card lg:max-w-sm lg:flex-1 lg:basis-auto lg:mr-auto">
+          <InputGroupAddon>
+            <Search aria-hidden />
+          </InputGroupAddon>
+          <InputGroupInput
             type="search"
             aria-label="Search accounts"
-            placeholder="Search users"
-            className="bg-card pl-9"
+            placeholder="Search users…"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
-        </div>
+        </InputGroup>
         <Select
           aria-label="Filter accounts"
           className="w-full sm:hidden [&_select]:bg-card"
@@ -546,21 +618,22 @@ function Accounts() {
               >
                 <TableCell className="w-full max-w-0 pl-4 md:w-[42%]">
                   <div className="flex min-w-0 items-center gap-3">
-                    <span
-                      aria-hidden
-                      className={cn(
-                        'grid size-8 shrink-0 place-items-center rounded-full bg-secondary text-xs font-semibold uppercase text-secondary-foreground',
-                        u.deactivatedAt && 'opacity-50',
-                      )}
-                    >
-                      {(u.name || u.email).slice(0, 1)}
-                    </span>
+                    <Avatar className={cn('size-8 shrink-0', u.deactivatedAt && 'opacity-50')}>
+                      <AvatarFallback className="text-xs font-semibold uppercase">
+                        {(u.name || u.email).slice(0, 1)}
+                      </AvatarFallback>
+                    </Avatar>
                     <div className="grid min-w-0">
                       <div className="flex min-w-0 items-center gap-1.5">
                         <span className="truncate font-medium">{u.name}</span>
                         {u.deactivatedAt && (
                           <span className="shrink-0 max-sm:mb-1">
                             <Pill tone="off">Deactivated</Pill>
+                          </span>
+                        )}
+                        {u.mustChangePassword && !u.deactivatedAt && (
+                          <span className="shrink-0">
+                            <Pill tone="warn">Reset pending</Pill>
                           </span>
                         )}
                         {u.id === myId && (
@@ -580,6 +653,10 @@ function Accounts() {
                           (u.twoFactorEnabled ? (
                             <Pill dot tone="on">
                               2FA on
+                            </Pill>
+                          ) : u.mustEnrollTwoFactor ? (
+                            <Pill dot tone="admin">
+                              2FA required
                             </Pill>
                           ) : (
                             <Pill dot tone="warn">
@@ -601,9 +678,17 @@ function Accounts() {
                 <TableCell className="hidden sm:table-cell">
                   {u.role === 'guest' || u.deactivatedAt ? (
                     <span className="text-muted-foreground">—</span>
+                  ) : u.twoFactorEnabled ? (
+                    <Pill dot tone="on">
+                      On
+                    </Pill>
+                  ) : u.mustEnrollTwoFactor ? (
+                    <Pill dot tone="admin">
+                      Required
+                    </Pill>
                   ) : (
-                    <Pill dot tone={u.twoFactorEnabled ? 'on' : 'warn'}>
-                      {u.twoFactorEnabled ? 'On' : 'Off'}
+                    <Pill dot tone="warn">
+                      Off
                     </Pill>
                   )}
                 </TableCell>
@@ -619,7 +704,7 @@ function Accounts() {
                 </TableCell>
                 <TableCell className="pr-4">
                   {u.id === myId ? (
-                    <Button variant="outline" size="icon" className="size-11 sm:size-9" asChild>
+                    <Button variant="ghost" size="icon-sm" className="size-9 text-muted-foreground hover:text-foreground" asChild>
                       <a aria-label="Your account settings" title="Your account settings" href="/dashboard/settings">
                         <Settings />
                       </a>
@@ -628,16 +713,19 @@ function Accounts() {
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
                         <Button
-                          variant="outline"
-                          size="icon"
-                          className="size-11 bg-card text-foreground/80 sm:size-9"
+                          variant="ghost"
+                          size="icon-sm"
+                          className="size-9 text-muted-foreground hover:text-foreground"
                           aria-label={`Actions for ${u.email}`}
                         >
                           <MoreHorizontal />
                         </Button>
                       </DropdownMenuTrigger>
-                      <DropdownMenuContent className="w-56">
+                      <DropdownMenuContent align="end" className="w-60">
                         <DropdownMenuGroup>
+                          <DropdownMenuItem onSelect={() => setEditingUser(u)}>
+                            <Pencil /> Edit name & email
+                          </DropdownMenuItem>
                           {u.role === 'guest' && (
                             <DropdownMenuItem onSelect={() => setAccessFor(u)}>
                               <Eye /> Change access
@@ -661,6 +749,38 @@ function Accounts() {
                               )}
                             </DropdownMenuItem>
                           )}
+                        </DropdownMenuGroup>
+                        {!u.deactivatedAt && (
+                          <>
+                            <DropdownMenuSeparator />
+                            <DropdownMenuGroup>
+                              {u.role === 'user' && !u.twoFactorEnabled && (
+                                <DropdownMenuItem onSelect={() => toggleRequireTwoFactor(u)}>
+                                  <ShieldCheck />
+                                  {u.mustEnrollTwoFactor ? 'Cancel 2FA requirement' : 'Require 2FA on next login'}
+                                </DropdownMenuItem>
+                              )}
+                              {u.role !== 'guest' && u.twoFactorEnabled && (
+                                <DropdownMenuItem onSelect={() => resetTwoFactor(u)}>
+                                  <ShieldOff /> Reset 2FA
+                                </DropdownMenuItem>
+                              )}
+                              <DropdownMenuItem onSelect={() => setResetPasswordFor(u)}>
+                                <KeyRound /> Reset password
+                              </DropdownMenuItem>
+                              <DropdownMenuItem onSelect={() => signOutSessions(u)}>
+                                <LogOut /> Sign out all sessions
+                                {u.sessionCount > 0 && (
+                                  <span className="ml-auto text-xs tabular-nums text-muted-foreground">
+                                    {u.sessionCount}
+                                  </span>
+                                )}
+                              </DropdownMenuItem>
+                            </DropdownMenuGroup>
+                          </>
+                        )}
+                        <DropdownMenuSeparator />
+                        <DropdownMenuGroup>
                           {u.deactivatedAt ? (
                             <DropdownMenuItem onSelect={() => reactivate(u.id)}>
                               <UserCheck /> Reactivate
@@ -673,15 +793,12 @@ function Accounts() {
                             )
                           )}
                           {(u.role !== 'admin' || u.deactivatedAt) && (
-                            <>
-                              <DropdownMenuSeparator />
-                              <DropdownMenuItem
-                                variant="destructive"
-                                onSelect={() => remove(u.id, u.email, u.linkCount)}
-                              >
-                                <Trash2 /> Delete account
-                              </DropdownMenuItem>
-                            </>
+                            <DropdownMenuItem
+                              variant="destructive"
+                              onSelect={() => remove(u.id, u.email, u.linkCount)}
+                            >
+                              <Trash2 /> Delete account
+                            </DropdownMenuItem>
                           )}
                         </DropdownMenuGroup>
                       </DropdownMenuContent>
@@ -749,6 +866,20 @@ function Accounts() {
         }}
         owners={owners}
         guest={accessFor}
+        onSaved={() => router.invalidate()}
+      />
+      <EditUserDialog
+        user={editingUser}
+        onOpenChange={(next) => {
+          if (!next) setEditingUser(null)
+        }}
+        onSaved={() => router.invalidate()}
+      />
+      <ResetPasswordDialog
+        user={resetPasswordFor}
+        onOpenChange={(next) => {
+          if (!next) setResetPasswordFor(null)
+        }}
         onSaved={() => router.invalidate()}
       />
     </div>
@@ -988,6 +1119,165 @@ function GuestDialog({
             </Button>
             <Button type="submit" disabled={loading}>
               {loading ? 'Saving…' : guest ? 'Save access' : 'Create guest'}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function EditUserDialog({
+  user: target,
+  onOpenChange,
+  onSaved,
+}: {
+  user: UserRow | null
+  onOpenChange: (open: boolean) => void
+  onSaved: () => void
+}) {
+  const [name, setName] = useState('')
+  const [email, setEmail] = useState('')
+  const [username, setUsername] = useState('')
+  const [loading, setLoading] = useState(false)
+
+  useEffect(() => {
+    if (!target) return
+    setName(target.name)
+    setEmail(target.email)
+    setUsername(target.username ?? '')
+  }, [target])
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault()
+    if (!target) return
+    setLoading(true)
+    try {
+      const { emailChanged } = await updateUser({
+        data: { id: target.id, name, email, username },
+      })
+      toast.success(emailChanged ? 'User updated and signed out to re-verify email' : 'User updated')
+      onOpenChange(false)
+      onSaved()
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to update user')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  return (
+    <Dialog open={Boolean(target)} onOpenChange={onOpenChange}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Edit user</DialogTitle>
+          <DialogDescription>
+            Update this account’s name, email address, or username. Changing their email signs them out everywhere.
+          </DialogDescription>
+        </DialogHeader>
+        <form onSubmit={submit} className="grid gap-4">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid gap-2">
+              <Label htmlFor="edit-user-name">Name</Label>
+              <Input id="edit-user-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={100} required />
+            </div>
+            <UsernameField id="edit-user-username" value={username} onChange={setUsername} />
+          </div>
+          <div className="grid gap-2">
+            <Label htmlFor="edit-user-email">Email</Label>
+            <Input
+              id="edit-user-email"
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              maxLength={320}
+              required
+            />
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={loading}>
+              {loading ? 'Saving…' : 'Save changes'}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function ResetPasswordDialog({
+  user: target,
+  onOpenChange,
+  onSaved,
+}: {
+  user: UserRow | null
+  onOpenChange: (open: boolean) => void
+  onSaved: () => void
+}) {
+  const [password, setPassword] = useState('')
+  const [loading, setLoading] = useState(false)
+
+  useEffect(() => {
+    if (target) setPassword('')
+  }, [target])
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault()
+    if (!target) return
+    setLoading(true)
+    try {
+      await forcePasswordReset({ data: { id: target.id, password } })
+      toast.success(
+        target.role === 'guest'
+          ? 'Guest password updated and all sessions ended'
+          : 'Temporary password set; user signed out and must change it on next login',
+      )
+      onOpenChange(false)
+      onSaved()
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to reset password')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  return (
+    <Dialog open={Boolean(target)} onOpenChange={onOpenChange}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Reset password for {target?.email}</DialogTitle>
+          <DialogDescription>
+            {target?.role === 'guest'
+              ? 'All active sessions will be signed out immediately. Share the new password privately.'
+              : 'All active sessions will be signed out immediately, and they will be required to choose a new password on next sign-in.'}
+          </DialogDescription>
+        </DialogHeader>
+        <form onSubmit={submit} className="grid gap-4">
+          <div className="grid gap-2">
+            <Label htmlFor="reset-user-password">
+              {target?.role === 'guest' ? 'New password' : 'Temporary password'}
+            </Label>
+            <PasswordInput
+              id="reset-user-password"
+              minLength={12}
+              maxLength={128}
+              autoComplete="new-password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              required
+              autoFocus
+            />
+            <p className="text-xs text-muted-foreground">At least 12 characters.</p>
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={loading}>
+              {loading ? 'Resetting…' : 'Reset password'}
             </Button>
           </DialogFooter>
         </form>

@@ -9,14 +9,19 @@ import { cn } from '~/lib/utils'
 
 export function BrandMark({ className = 'size-8' }: { className?: string }) {
   return (
-    <span className={`grid shrink-0 place-items-center rounded-lg bg-brand text-white shadow-sm ${className}`}>
+    <span
+      className={cn(
+        'grid shrink-0 place-items-center rounded-lg bg-foreground text-background shadow-2xs ring-1 ring-inset ring-white/10',
+        className,
+      )}
+    >
       <svg
         aria-hidden
         viewBox="0 0 24 24"
-        className="size-[80%]"
+        className="size-[72%]"
         fill="none"
         stroke="currentColor"
-        strokeWidth="2.6"
+        strokeWidth="2.5"
         strokeLinecap="round"
         strokeLinejoin="round"
       >
@@ -46,17 +51,19 @@ export function AuthShell({ children, aside }: { children: ReactNode; aside?: Re
     <div
       className={cn(
         'min-h-dvh',
-        aside ? 'bg-background lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]' : 'bg-muted dark:bg-background',
+        aside ? 'bg-background lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1.08fr)]' : 'bg-background',
       )}
     >
       <div className="flex min-h-dvh min-w-0 flex-col">
-        <header className="flex h-20 items-center justify-between px-5 sm:px-10">
-          <Link to="/" className="flex items-center gap-2 rounded-md text-xl font-bold tracking-tight">
-            <BrandMark className="size-8" />
-            Linkify
+        <header className="flex h-16 items-center justify-between px-5 sm:px-8">
+          <Link to="/" className="flex items-center gap-2.5 rounded-md text-base font-semibold tracking-tight">
+            <BrandMark className="size-7" />
+            <span>Linkify</span>
           </Link>
-          <div className={aside ? 'lg:absolute lg:right-10 lg:top-10 lg:z-10 lg:rounded-lg lg:bg-card' : undefined}>
-            <ThemeToggle />
+          <div className={aside ? 'lg:fixed lg:right-8 lg:top-6 lg:z-10' : undefined}>
+            <div className={cn(aside && 'lg:rounded-lg lg:border lg:border-white/10 lg:bg-black/40 lg:text-white lg:backdrop-blur-md')}>
+              <ThemeToggle />
+            </div>
           </div>
         </header>
         <main
@@ -68,12 +75,12 @@ export function AuthShell({ children, aside }: { children: ReactNode; aside?: Re
           {children}
         </main>
       </div>
-      {aside && <div className="hidden min-w-0 p-4 lg:block">{aside}</div>}
+      {aside && <div className="hidden min-w-0 p-3 lg:block">{aside}</div>}
     </div>
   )
 }
 
-/** Title, one line of context, then the form. No card: the page itself is the surface. */
+/** Title, one line of context, then the form. */
 export function AuthCard({
   title,
   description,
@@ -92,17 +99,15 @@ export function AuthCard({
     <div
       className={cn(
         'min-w-0 w-full [overflow-wrap:anywhere]',
-        boxed ? 'max-w-md rounded-2xl border bg-card p-6 sm:p-8' : 'max-w-sm',
+        boxed ? 'max-w-md rounded-xl border bg-card p-6 shadow-2xs sm:p-8' : 'max-w-sm',
       )}
     >
-      <div className="mb-8 grid gap-2">
-        <h1 className="text-balance text-[clamp(1.75rem,2.4vw,2.25rem)] font-semibold leading-tight tracking-tight">
-          {title}
-        </h1>
-        <p className="text-pretty text-muted-foreground">{description}</p>
+      <div className="mb-7 flex flex-col gap-1.5">
+        <h1 className="text-balance text-2xl font-semibold tracking-tight sm:text-[1.75rem]">{title}</h1>
+        <p className="text-sm text-pretty text-muted-foreground">{description}</p>
       </div>
       {children}
-      {footer && <div className="mt-8 border-t pt-4 text-sm text-muted-foreground">{footer}</div>}
+      {footer && <div className="mt-7 border-t pt-4 text-xs text-muted-foreground">{footer}</div>}
     </div>
   )
 }
@@ -124,8 +129,9 @@ function FoldTrace() {
             key={i}
             pathLength={1}
             style={{ animationDelay: i * 18 + 'ms' }}
-            stroke={i === 8 ? 'white' : 'currentColor'}
-            strokeWidth={i === 8 ? 3 : 1.4}
+            stroke={i === 8 ? '#ffffff' : 'currentColor'}
+            strokeOpacity={i === 8 ? 0.95 : 0.35}
+            strokeWidth={i === 8 ? 2.6 : 1.2}
             d={`M30 15 C120 15 200 ${15 + d / 2} 373 ${15 + d / 2}
                 C${448 + d} ${15 + d / 2} ${448 + d} ${104 - d} 373 ${104 - d}
                 H106 C${31 - d} ${104 - d} ${31 - d} ${193 + d / 2} 106 ${193 + d / 2}
@@ -133,8 +139,8 @@ function FoldTrace() {
           />
         )
       })}
-      <circle cx="30" cy="15" r="6" fill="white" />
-      <path className="fold-land" d="m435 180 13 13-13 13" stroke="white" strokeWidth="4" strokeLinejoin="round" />
+      <circle cx="30" cy="15" r="5" fill="#ffffff" />
+      <path className="fold-land" d="m435 180 13 13-13 13" stroke="#ffffff" strokeWidth="3.5" strokeLinejoin="round" />
     </svg>
   )
 }
@@ -155,37 +161,51 @@ export function FoldPanel({
   return (
     <figure
       className={cn(
-        'fold-panel relative flex h-full flex-col items-center justify-center overflow-hidden text-white',
-        compact ? 'rounded-xl p-5' : 'rounded-3xl p-[9%]',
+        'fold-panel relative flex h-full flex-col items-center justify-center overflow-hidden border border-white/10 text-white',
+        compact ? 'rounded-xl p-5' : 'rounded-2xl p-[9%]',
         className,
       )}
       aria-label="Example of a shortened link"
     >
-      <div className="relative grid w-full max-w-xl gap-4">
-        <div key={index} className="grid min-w-0 gap-4">
-          <div className="flex items-start gap-3 rounded-xl border border-white/25 bg-white/10 p-4">
-            <Globe2 aria-hidden className="mt-0.5 size-5 shrink-0" />
-            <span className="min-h-[3lh] font-mono text-sm leading-relaxed [overflow-wrap:anywhere]">{url}</span>
+      <div className="relative flex w-full max-w-lg flex-col gap-4">
+        <div key={index} className="flex min-w-0 flex-col gap-4">
+          <div className="flex items-start gap-3 rounded-xl border border-white/10 bg-white/[0.04] p-4 backdrop-blur-sm">
+            <Globe2 aria-hidden className="mt-0.5 size-4 shrink-0 text-white/50" />
+            <span className="min-h-[2.5lh] font-mono text-xs leading-relaxed text-white/75 [overflow-wrap:anywhere] sm:text-sm">
+              {url}
+            </span>
           </div>
           <FoldTrace />
           <figcaption
             aria-live="polite"
-            className="fold-land flex items-center gap-3 rounded-xl bg-white p-4 text-brand shadow-xl sm:p-5"
+            className="fold-land flex items-center justify-between gap-3 rounded-xl border border-white/15 bg-white/[0.08] p-4 text-white shadow-2xl backdrop-blur-md sm:p-5"
           >
-            <Link2 aria-hidden className="size-7 shrink-0 -rotate-45" />
-            <span className="text-[clamp(1rem,2vw,2rem)] font-semibold tracking-tight [overflow-wrap:anywhere]">
-              {host ?? 'your-domain.com'}/{slug}
+            <div className="flex min-w-0 items-center gap-3">
+              <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-white text-black">
+                <Link2 aria-hidden className="size-4 -rotate-45" />
+              </span>
+              <span className="font-mono text-base font-medium tracking-tight [overflow-wrap:anywhere] sm:text-xl">
+                <span className="text-white/60">{host ?? 'your-domain.com'}/</span>
+                <span className="text-white">{slug}</span>
+              </span>
+            </div>
+            <span className="hidden shrink-0 items-center gap-1.5 rounded-full border border-emerald-400/25 bg-emerald-400/10 px-2.5 py-0.5 text-[11px] font-medium text-emerald-300 sm:inline-flex">
+              <span className="size-1.5 rounded-full bg-emerald-400" aria-hidden />
+              Live
             </span>
           </figcaption>
         </div>
-        <Button
-          type="button"
-          className="example-button justify-self-end"
-          variant="ghost"
-          onClick={() => setIndex((index + 1) % examples.length)}
-        >
-          <RotateCw data-icon="inline-start" /> Next example
-        </Button>
+        <div className="flex justify-end">
+          <Button
+            type="button"
+            size="sm"
+            className="example-button text-white/70 hover:text-white"
+            variant="ghost"
+            onClick={() => setIndex((index + 1) % examples.length)}
+          >
+            <RotateCw data-icon="inline-start" /> Next example
+          </Button>
+        </div>
       </div>
     </figure>
   )

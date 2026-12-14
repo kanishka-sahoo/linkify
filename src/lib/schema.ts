@@ -32,6 +32,7 @@ export const user = pgTable(
     image: text('image'),
     role: text('role').notNull().default('user'),
     twoFactorEnabled: boolean('two_factor_enabled').default(false),
+    mustEnrollTwoFactor: boolean('must_enroll_two_factor').notNull().default(false),
     mustChangePassword: boolean('must_change_password').notNull().default(false),
     // Only the account created through first-run setup receives this marker.
     // The partial unique index makes concurrent bootstrap requests atomic.

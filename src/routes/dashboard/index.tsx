@@ -55,7 +55,10 @@ import { Checkbox } from '~/components/ui/checkbox'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '~/components/ui/table'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '~/components/ui/dropdown-menu'
 import { Select } from '~/components/ui/select'
-import { PageHeader } from '~/components/page-header'
+import { PageHeader, Stat, StatGrid } from '~/components/page-header'
+import { InputGroup, InputGroupAddon, InputGroupInput } from '~/components/ui/input-group'
+import { Kbd } from '~/components/ui/kbd'
+import { Badge } from '~/components/ui/badge'
 import { LinkEditorSheet } from '~/components/link-form'
 import { LinkQrDialog } from '~/components/link-qr-dialog'
 import { LinkImportDialog } from '~/components/link-import-dialog'
@@ -445,12 +448,22 @@ function LinksPage() {
       )}
     >
       {instance && (
-        <a href="/dashboard/users" className="text-sm font-medium text-primary">
+        <a
+          href="/dashboard/users"
+          className="inline-flex w-fit items-center gap-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+        >
           ← Instance administration
         </a>
       )}
       <PageHeader
         title={instance ? 'All personal links' : readOnly ? 'Shared links' : 'Links'}
+        description={
+          links.length > 0
+            ? `${activeCount} of ${plural(links.length, 'link')} active`
+            : readOnly
+              ? 'Read-only access to shared short links.'
+              : 'Shorten, organize, and track your links.'
+        }
         className="flex-row items-center justify-between sm:items-center"
         actions={
           <>
@@ -461,9 +474,14 @@ function LinksPage() {
               onImport={() => setImportOpen(true)}
             />
             {!readOnly && (
-              <Button variant="outline" className="bg-card" onClick={() => setImportOpen(true)}>
-                <Upload /> Import
-              </Button>
+              <>
+                <Button variant="outline" size="sm" className="h-9" onClick={() => setImportOpen(true)}>
+                  <Upload data-icon="inline-start" /> Import
+                </Button>
+                <Button size="sm" className="hidden h-9 sm:inline-flex" onClick={() => openEditor(null)}>
+                  <Plus data-icon="inline-start" /> New link
+                </Button>
+              </>
             )}
           </>
         }
@@ -483,70 +501,66 @@ function LinksPage() {
         </div>
       )}
       {links.length > 0 && (
-        <>
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-muted-foreground">
-            <span className="hidden md:block">
-              {activeCount} of {plural(links.length, 'link')} active
-            </span>
-            {overview.clicks30d || overview.bots30d ? (
-              <>
-                <div className="flex items-center gap-3 md:ml-auto max-md:w-full">
-                  <span>Last 30 days</span>
-                  <Sparkline values={overview.daily} className="w-28 translate-y-0.5" />
-                </div>
-                <div className="flex w-full flex-wrap gap-x-2 gap-y-1 text-xs sm:gap-x-4 sm:text-sm md:w-auto">
-                  <span>
-                    <b className="text-base font-semibold tabular-nums text-foreground">
-                      {overview.clicks30d.toLocaleString('en-US')}
-                    </b>{' '}
-                    {overview.clicks30d === 1 ? 'click' : 'clicks'}
-                  </span>
-                  <span>
-                    <b className="text-base font-semibold tabular-nums text-foreground">
-                      {overview.unique30d.toLocaleString('en-US')}
-                    </b>{' '}
-                    unique visitors
-                  </span>
-                  <span className="tabular-nums">
-                    <b className="text-base font-semibold tabular-nums text-foreground">
-                      {overview.bots30d.toLocaleString('en-US')}
-                    </b>{' '}
-                    {overview.bots30d === 1 ? 'bot click' : 'bot clicks'}
-                  </span>
-                </div>
-              </>
-            ) : (
-              <span className="flex items-center gap-2 md:ml-auto">
-                <BarChart3 aria-hidden className="size-4" />
-                No clicks in the last 30 days
-              </span>
-            )}
-          </div>
-        </>
+        <StatGrid label="Last 30 days overview">
+          <Stat
+            label="Active links"
+            value={activeCount}
+            hint={`of ${plural(links.length, 'total link')}`}
+          />
+          <Stat
+            label="Clicks (30d)"
+            value={overview.clicks30d}
+            hint={overview.clicks30d === 0 ? 'No clicks yet' : 'Last 30 days'}
+          >
+            <Sparkline values={overview.daily} className="hidden w-20 sm:block" />
+          </Stat>
+          <Stat
+            label="Unique visitors"
+            value={overview.unique30d}
+            hint="Last 30 days"
+          />
+          <Stat
+            label="Bot clicks"
+            value={overview.bots30d}
+            hint="Filtered automatically"
+          />
+        </StatGrid>
       )}
-      <section aria-label="Links" className="grid grid-cols-1 gap-2">
+      <section aria-label="Links" className="flex flex-col gap-3">
         <div className={cn('flex items-center gap-2', links.length === 0 && 'hidden')}>
-          <div className="relative min-w-0 flex-1 md:max-w-sm md:mr-auto">
-            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
+          <InputGroup className="min-w-0 flex-1 bg-card md:max-w-sm md:mr-auto">
+            <InputGroupAddon>
+              <Search aria-hidden />
+            </InputGroupAddon>
+            <InputGroupInput
               id="link-search"
               type="search"
-              placeholder="Search links…"
+              placeholder="Search links, destinations, or tags…"
               aria-label="Search links"
-              className="pl-9"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
-          </div>
+            {!query && (
+              <InputGroupAddon align="inline-end" className="hidden sm:flex">
+                <Kbd>/</Kbd>
+              </InputGroupAddon>
+            )}
+          </InputGroup>
           <div className="hidden md:block">{statusPicker}</div>
           <div className="relative hidden md:block">
             <Popover onOpenChange={() => setTagSearch('')}>
               <PopoverTrigger asChild>
                 <Button variant="outline">
-                  <Tags data-icon="inline-start" /> Tags {activeTags.size || ''}
+                  <Tags data-icon="inline-start" />
+                  <span>Tags</span>
+                  {activeTags.size > 0 && (
+                    <Badge variant="secondary" className="ml-0.5 px-1.5 text-[11px]">
+                      {activeTags.size}
+                    </Badge>
+                  )}
                 </Button>
               </PopoverTrigger>
-              <PopoverContent align="end" className="w-80 p-4">
+              <PopoverContent align="end" className="flex w-80 flex-col gap-3 p-4">
                 {tagPicker}
               </PopoverContent>
             </Popover>
@@ -559,7 +573,7 @@ function LinksPage() {
               setFiltersOpen(true)
             }}
           >
-            <SlidersHorizontal /> Filters {activeTags.size || ''}
+            <SlidersHorizontal data-icon="inline-start" /> Filters {activeTags.size || ''}
           </Button>
         </div>
         <Dialog open={filtersOpen} onOpenChange={setFiltersOpen}>
@@ -617,7 +631,7 @@ function LinksPage() {
           )}
         </div>
 
-        <div className="overflow-hidden rounded-xl border bg-card shadow-sm">
+        <div className="overflow-hidden rounded-xl border bg-card shadow-2xs">
           {filtered.length === 0 ? (
             <EmptyState
               filtered={links.length > 0}
@@ -1023,7 +1037,7 @@ function LinkCard({
         selected && 'bg-muted/60',
       )}
     >
-      <Checkbox className="mt-3" checked={selected} onCheckedChange={onToggle} aria-label={`Select /${link.code}`} />
+      <Checkbox className="mt-1.5" checked={selected} onCheckedChange={onToggle} aria-label={`Select /${link.code}`} />
       <div className="grid min-w-0 flex-1 grid-cols-1 gap-1">
         <div className="relative">
           <div className="min-w-0 flex-1">
@@ -1116,8 +1130,8 @@ function RowMenu({ link, actions, mobile = false }: { link: LinkRow; actions: Ro
   const trigger = (
     <Button
       variant="ghost"
-      size="icon"
-      className="size-11 shrink-0 border bg-card text-foreground/80 md:size-10"
+      size="icon-sm"
+      className="size-9 shrink-0 text-muted-foreground hover:text-foreground"
       aria-label={`Actions for /${link.code}`}
     >
       <MoreHorizontal />
@@ -1290,7 +1304,7 @@ function BulkBar({
       <div
         role="toolbar"
         aria-label="Bulk actions"
-        className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-1 rounded-xl border bg-popover p-1.5 text-popover-foreground shadow-xl"
+        className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-1 rounded-full border bg-popover/95 px-2.5 py-1.5 text-popover-foreground shadow-xl backdrop-blur-md"
       >
         <span className="px-2 text-sm font-medium tabular-nums">{count} selected</span>
         <span className="mx-1 h-5 w-px bg-border" aria-hidden />

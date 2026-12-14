@@ -20,8 +20,10 @@ import {
   ArrowLeft,
 } from 'lucide-react'
 import { toast } from 'sonner'
+import { Badge } from '~/components/ui/badge'
 import { Button } from '~/components/ui/button'
 import { Input } from '~/components/ui/input'
+import { InputGroup, InputGroupAddon, InputGroupInput } from '~/components/ui/input-group'
 import type { workspaceData } from '~/lib/workspace.server'
 
 const QRStudio = lazy(() => import('~/components/qr-studio'))
@@ -378,11 +380,19 @@ function Workspaces() {
     <fieldset disabled={busy} className="flex min-w-0 flex-col gap-5 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className={line}>
-          {w && <Building2 className="size-5 shrink-0 text-primary" />}
-          <h1 className="min-w-0 wrap-anywhere text-3xl font-semibold tracking-tight">
+          {w && (
+            <span className="flex size-8 shrink-0 items-center justify-center rounded-lg border bg-card text-foreground shadow-2xs">
+              <Building2 className="size-4" />
+            </span>
+          )}
+          <h1 className="min-w-0 wrap-anywhere text-2xl font-semibold tracking-tight sm:text-[1.65rem]">
             {setup ? 'Start or join a team' : (w?.name ?? (tab === 'Links' ? 'History & monitoring' : label(tab)))}
           </h1>
-          {w && <span className="text-muted-foreground">{w.role}</span>}
+          {w && (
+            <Badge variant="secondary" className="capitalize font-normal">
+              {w.role}
+            </Badge>
+          )}
         </div>
       </div>
       {secret && (
@@ -687,19 +697,22 @@ function Workspaces() {
                   </Section>
                 )}
                 <div className="flex items-center gap-2 py-4">
-                  <Search className="size-4 text-muted-foreground" />
-                  <Input
-                    type="search"
-                    value={search}
-                    onChange={(e) => {
-                      setSearch(e.target.value)
-                      setLoc({ ...loc, q: e.target.value, after: '' })
-                    }}
-                    placeholder="Find a link or team"
-                    className="max-w-sm"
-                  />
+                  <InputGroup className="max-w-sm bg-background">
+                    <InputGroupAddon>
+                      <Search aria-hidden />
+                    </InputGroupAddon>
+                    <InputGroupInput
+                      type="search"
+                      value={search}
+                      onChange={(e) => {
+                        setSearch(e.target.value)
+                        setLoc({ ...loc, q: e.target.value, after: '' })
+                      }}
+                      placeholder="Find a link or team…"
+                    />
+                  </InputGroup>
                   {!w && (
-                    <Button asChild variant="outline" className="ml-auto">
+                    <Button asChild variant="outline" size="sm" className="ml-auto">
                       <Link to="/dashboard">New link</Link>
                     </Button>
                   )}

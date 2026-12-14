@@ -1,0 +1,1 @@
+ALTER TABLE "user" ADD COLUMN "must_enroll_two_factor" boolean DEFAULT false NOT NULL;
