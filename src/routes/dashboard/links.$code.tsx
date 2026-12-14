@@ -240,7 +240,8 @@ function AnalyticsPage() {
 
       {tab === 'overview' && (
         <div aria-busy={loading} className={cn('flex flex-col gap-4 transition-opacity', loading && 'opacity-60')}>
-          <Card className="gap-0 py-0">
+          <Card aria-label="Clicks over time" className="gap-0 py-0">
+            <h2 className="sr-only">Clicks over time</h2>
             <div className="grid grid-cols-1 gap-px border-b bg-border sm:grid-cols-3">
               <div className="flex flex-col gap-1 bg-card px-5 py-4">
                 <LegendDot color="var(--brand-ink)" label={`Clicks (${days}d)`} />
