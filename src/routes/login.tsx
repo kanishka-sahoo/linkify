@@ -25,7 +25,7 @@ function safeRedirect(value: unknown) {
 export const Route = createFileRoute('/login')({
   validateSearch: (search: Record<string, unknown>): { redirect?: string; add?: boolean } => {
     const target = safeRedirect(search.redirect)
-    const add = search.add === '1' || search.add === true || search.add === 'true'
+    const add = search.add === 1 || search.add === '1' || search.add === true || search.add === 'true'
     return { ...(target ? { redirect: target } : {}), ...(add ? { add: true } : {}) }
   },
   beforeLoad: async ({ search }) => {

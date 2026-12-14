@@ -415,21 +415,24 @@ export const updateUser = createServerFn({ method: 'POST' })
     }
 
     const emailChanged = data.email !== target.email
-    await db
-      .update(user)
-      .set({
-        name: data.name,
-        email: data.email,
-        ...(data.username !== undefined
-          ? { username: nextUsernameLower, displayUsername: data.username }
-          : {}),
-        updatedAt: new Date(),
-      })
-      .where(eq(user.id, data.id))
-
-    if (emailChanged && data.id !== me.id) {
-      await db.delete(sessionTable).where(eq(sessionTable.userId, data.id))
-    }
+    const revokeSessions = emailChanged && data.id !== me.id
+    const updateUsername = data.username !== undefined
+    await db.execute(sql`
+      with updated as (
+        update ${user}
+        set
+          name = ${data.name},
+          email = ${data.email},
+          email_verified = case when ${emailChanged} then false else email_verified end,
+          username = case when ${updateUsername} then ${nextUsernameLower ?? null} else username end,
+          display_username = case when ${updateUsername} then ${data.username ?? null} else display_username end,
+          updated_at = now()
+        where ${user.id} = ${data.id}
+        returning id
+      )
+      delete from ${sessionTable}
+      where ${revokeSessions} and ${sessionTable.userId} in (select id from updated)
+    `)
 
     await auditEvent({
       action: 'admin.user.updated',
@@ -463,14 +466,16 @@ export const setRequireTwoFactor = createServerFn({ method: 'POST' })
     if (target.role === 'admin') throw new Error('Admins are always required to use two-factor authentication')
     if (data.required && target.twoFactorEnabled) throw new Error('This account already has two-factor authentication enabled')
 
-    await db
-      .update(user)
-      .set({ mustEnrollTwoFactor: data.required, updatedAt: new Date() })
-      .where(eq(user.id, data.id))
-
-    if (data.required) {
-      await db.delete(sessionTable).where(eq(sessionTable.userId, data.id))
-    }
+    await db.execute(sql`
+      with updated as (
+        update ${user}
+        set must_enroll_two_factor = ${data.required}, updated_at = now()
+        where ${user.id} = ${data.id}
+        returning id
+      )
+      delete from ${sessionTable}
+      where ${data.required} and ${sessionTable.userId} in (select id from updated)
+    `)
 
     await auditEvent({
       action: 'admin.user.require_2fa_changed',
@@ -493,12 +498,17 @@ export const resetUserTwoFactor = createServerFn({ method: 'POST' })
     if (isGuest(target)) throw new Error('Guest accounts do not use two-factor authentication')
     if (!target.twoFactorEnabled) throw new Error('Two-factor authentication is already off for this account')
 
-    await db.delete(twoFactorTable).where(eq(twoFactorTable.userId, data.id))
-    await db
-      .update(user)
-      .set({ twoFactorEnabled: false, mustEnrollTwoFactor: true, updatedAt: new Date() })
-      .where(eq(user.id, data.id))
-    await db.delete(sessionTable).where(eq(sessionTable.userId, data.id))
+    await db.execute(sql`
+      with removed_totp as (
+        delete from ${twoFactorTable} where ${twoFactorTable.userId} = ${data.id}
+      ), updated as (
+        update ${user}
+        set two_factor_enabled = false, must_enroll_two_factor = true, updated_at = now()
+        where ${user.id} = ${data.id}
+        returning id
+      )
+      delete from ${sessionTable} where ${sessionTable.userId} in (select id from updated)
+    `)
 
     await auditEvent({
       action: 'admin.user.two_factor_reset',
@@ -528,20 +538,25 @@ export const forcePasswordReset = createServerFn({ method: 'POST' })
     if (target.deactivatedAt) throw new Error('Reactivate this account before resetting its password')
 
     const hashed = await hashPassword(data.password)
-    const updated = await db
-      .update(accountTable)
-      .set({ password: hashed, updatedAt: new Date() })
-      .where(and(eq(accountTable.userId, data.id), eq(accountTable.providerId, 'credential')))
-      .returning({ id: accountTable.id })
-    if (updated.length === 0) throw new Error('This account does not have a password login')
-
-    if (!isGuest(target)) {
-      await db
-        .update(user)
-        .set({ mustChangePassword: true, updatedAt: new Date() })
-        .where(eq(user.id, data.id))
-    }
-    await db.delete(sessionTable).where(eq(sessionTable.userId, data.id))
+    const requireChange = !isGuest(target)
+    const result = await db.execute<{ count: number }>(sql`
+      with updated_account as (
+        update ${accountTable}
+        set password = ${hashed}, updated_at = now()
+        where ${accountTable.userId} = ${data.id} and ${accountTable.providerId} = 'credential'
+        returning user_id
+      ), updated_user as (
+        update ${user}
+        set must_change_password = case when ${requireChange} then true else must_change_password end, updated_at = now()
+        where ${user.id} in (select user_id from updated_account)
+        returning id
+      ), revoked as (
+        delete from ${sessionTable}
+        where ${sessionTable.userId} in (select user_id from updated_account)
+      )
+      select count(*)::int as count from updated_account
+    `)
+    if ((result.rows[0]?.count ?? 0) === 0) throw new Error('This account does not have a password login')
 
     await auditEvent({
       action: 'admin.user.password_reset',

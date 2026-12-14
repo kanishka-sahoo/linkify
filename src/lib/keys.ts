@@ -39,6 +39,7 @@ export async function resolveApiKey(request: Request) {
       key: apiKeys,
       role: user.role,
       twoFactorEnabled: user.twoFactorEnabled,
+      mustEnrollTwoFactor: user.mustEnrollTwoFactor,
       mustChangePassword: user.mustChangePassword,
       deactivatedAt: user.deactivatedAt,
     })

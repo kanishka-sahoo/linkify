@@ -19,6 +19,8 @@ function guestMayCall(path: string) {
     path === '/get-session' ||
     path === '/sign-out' ||
     path.startsWith('/sign-in/') ||
+    path === '/passkey/generate-authenticate-options' ||
+    path === '/passkey/verify-authentication' ||
     path === '/multi-session/list-device-sessions' ||
     path === '/multi-session/set-active' ||
     path === '/multi-session/revoke'
@@ -195,8 +197,10 @@ export const auth = betterAuth({
   },
   plugins: [
     oidc,
-    multiSession({ maximumSessions: 5 }),
+    // Register twoFactor before multiSession so pending 2FA challenges do not
+    // create stale multi-session device cookies before verification completes.
     twoFactor(),
+    multiSession({ maximumSessions: 5 }),
     // Usernames can't contain '@', so the login form tells them apart from emails.
     username(),
     passkey({

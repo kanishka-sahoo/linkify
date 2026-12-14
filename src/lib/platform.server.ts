@@ -56,5 +56,5 @@ export async function verifyDomain(host: string, code: string) {
     'DNS TXT challenge not found',
   )
 }
-export const liveOwner = sql`exists(select from "user" u where u.id=a.owner and u.deactivated_at is null and u.role<>'guest' and not u.must_change_password and (u.role<>'admin' or u.two_factor_enabled)) and (a.org is null or exists(select from active_members m where m.user_id=a.owner and m.organization_id=a.org and m.role<>'guest' and (a.kind not in ('site','alias') or m.role in ('owner','admin'))))`
+export const liveOwner = sql`exists(select from "user" u where u.id=a.owner and u.deactivated_at is null and u.role<>'guest' and not u.must_change_password and ((u.role<>'admin' and not u.must_enroll_two_factor) or u.two_factor_enabled)) and (a.org is null or exists(select from active_members m where m.user_id=a.owner and m.organization_id=a.org and m.role<>'guest' and (a.kind not in ('site','alias') or m.role in ('owner','admin'))))`
 export const collection = sql`(a.org is null or exists(select from organizations where id=a.org and analytics))`

@@ -139,15 +139,23 @@ function DashboardLayout() {
     if (otherAccounts.length > 0 && sessionToken) {
       setSwitching(true)
       try {
-        await authClient.multiSession.revoke({ sessionToken })
-        const next = otherAccounts[0]
-        const { error } = await authClient.multiSession.setActive({ sessionToken: next.sessionToken })
-        if (!error) {
-          window.location.assign('/dashboard')
+        const revokeRes = await authClient.multiSession.revoke({ sessionToken })
+        if (revokeRes.error) {
+          toast.error(revokeRes.error.message ?? 'Could not sign out of this account. Try again.')
           return
         }
+        const next = otherAccounts[0]
+        const switchRes = await authClient.multiSession.setActive({ sessionToken: next.sessionToken })
+        if (switchRes.error) {
+          // Do not call global signOut() here, which would revoke unrelated accounts on this device.
+          window.location.assign('/login')
+          return
+        }
+        window.location.assign('/dashboard')
+        return
       } catch {
-        // Fall through to full sign-out if switching to the next account fails.
+        toast.error('Could not sign out of this account. Try again.')
+        return
       } finally {
         setSwitching(false)
       }
